@@ -11,7 +11,7 @@ const roomQuery = 'SELECT code, blue_score, red_score, started_at, created_at FR
 const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, hidden, dead_at, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
 const houses = [{x:-16,z:16},{x:16,z:16},{x:-16,z:-16},{x:16,z:-16}];
 const spawnPads = {
-  blue: [{x:-8,z:18},{x:-21,z:19.5},{x:21,z:19.5},{x:-21,z:12},{x:21,z:12},{x:8,z:18}],
+  blue: [{x:0,z:18},{x:-21,z:12},{x:21,z:12},{x:-21,z:19.5},{x:21,z:19.5},{x:0,z:22.5}],
   red: [{x:-21,z:-19.5},{x:21,z:-19.5},{x:-10,z:-11},{x:21,z:-12},{x:-8,z:-15.5},{x:0,z:-18}],
 };
 const insideHouse = (x,z) => houses.some(h => Math.abs(x-h.x)<2.15 && Math.abs(z-h.z)<1.9);

@@ -28,7 +28,7 @@ const obstacles = [];
 const solidRects = [], houses = [];
 // Keep these pads aligned with the server's room spawn pads.
 const spawnPads = {
-  blue: [{x:-8,z:18},{x:-21,z:19.5},{x:21,z:19.5},{x:-21,z:12},{x:21,z:12},{x:8,z:18}],
+  blue: [{x:0,z:18},{x:-21,z:12},{x:21,z:12},{x:-21,z:19.5},{x:21,z:19.5},{x:0,z:22.5}],
   red: [{x:-21,z:-19.5},{x:21,z:-19.5},{x:-10,z:-11},{x:21,z:-12},{x:-8,z:-15.5},{x:0,z:-18}],
 };
 let lastMapDraw = 0, lastTargetDraw = 0;
@@ -395,7 +395,7 @@ function syncPlayers(rows){
     let avatar=remoteAvatars.get(row.id);
     if(!avatar){avatar=createAvatar(row.team,row.name,row.number);avatar.root.position.set(row.x,0,row.z);remoteAvatars.set(row.id,avatar);}
     avatar.destX=row.x;avatar.destZ=row.z;avatar.destRot=row.rot;
-    avatar.root.visible=Boolean(row.alive)&&!(row.hidden&&row.team!==session.team);changeNumber(avatar,row.number);
+    avatar.root.visible=Boolean(row.alive)&&!(row.hidden&&row.team!==session.team)&&Math.hypot(row.x-session.x,row.z-session.z)<=(binocularActive?30:18);changeNumber(avatar,row.number);
   }
   for(const [id,avatar] of remoteAvatars)if(!seen.has(id)){scene.remove(avatar.root);remoteAvatars.delete(id);players.delete(id);}
 }
@@ -671,6 +671,7 @@ function drawMinimap(){
   for(const o of obstacles){c.fillStyle='#315f46';c.fillRect(56+o.x*2.1-2,56+o.z*2.1-2,4,4);}
   for(const p of players.values()){
     if(!p.alive||(p.hidden&&p.team!==session?.team))continue;
+    if(p.id!==session?.id&&Math.hypot(p.x-session.x,p.z-session.z)>(binocularActive?30:18))continue;
     c.beginPath();c.arc(56+p.x*2.1,56+p.z*2.1,p.id===session?.id?5:3.6,0,Math.PI*2);
     c.fillStyle=p.id===session?.id?'#ffeb74':p.team==='blue'?'#59c7ff':'#ff8780';c.fill();
     c.strokeStyle='#17304d';c.lineWidth=1;c.stroke();
@@ -733,7 +734,12 @@ function frame(time){
     const remaining=Math.max(0,serverRemaining-(Date.now()-lastSync));
     const seconds=Math.ceil(remaining/1000);$('matchClock').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
   }
-  for(const avatar of remoteAvatars.values()){
+  for(const [id,avatar] of remoteAvatars){
+    const row=players.get(id);
+    if(session&&row){
+      const distance=Math.hypot(session.x-row.x,session.z-row.z);
+      avatar.root.visible=Boolean(row.alive)&&!(row.hidden&&row.team!==session.team)&&distance<=(binocularActive?30:18);
+    }
     if(avatar.destX!==undefined){
       const beforeX=avatar.root.position.x,beforeZ=avatar.root.position.z;
       avatar.root.position.x+=(avatar.destX-beforeX)*Math.min(1,dt*8);
