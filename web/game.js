@@ -121,12 +121,6 @@ function makeTextTexture(text, foreground='#253755', background='#fff6d9', width
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace=THREE.SRGBColorSpace;
   return texture;
 }
-function makeLabel(text, color) {
-  const texture=makeTextTexture(text,'#ffffff',color,256,62);
-  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:true}));
-  sprite.scale.set(2.15,.53,1); sprite.position.y=3.65;
-  return sprite;
-}
 function createAvatar(team, name, number, isLocal=false) {
   const root=new THREE.Group();
   const body=new THREE.Group(); root.add(body);
@@ -151,7 +145,7 @@ function createAvatar(team, name, number, isLocal=false) {
   box(.07,.11,.045,materials.dark,.21,-.11,.495,head);
   box(.19,.045,.045,materials.dark,0,-.32,.43,head);
   const foreheadMat=new THREE.MeshBasicMaterial({map:makeTextTexture(String(number)),transparent:true,side:THREE.DoubleSide});
-  const forehead=new THREE.Mesh(new THREE.PlaneGeometry(.61,.29),foreheadMat);
+  const forehead=new THREE.Mesh(new THREE.PlaneGeometry(.68,.32),foreheadMat);
   forehead.position.set(0,.20,.429); head.add(forehead);
   const leftArm=new THREE.Group(), rightArm=new THREE.Group();
   leftArm.position.set(-.61,1.72,0); rightArm.position.set(.61,1.72,0);
@@ -167,22 +161,17 @@ function createAvatar(team, name, number, isLocal=false) {
   box(.39,.19,.52,materials.white,0,-.79,.05,leftLeg);
   box(.35,.82,.38,materials.pants,0,-.4,0,rightLeg);
   box(.39,.19,.52,materials.white,0,-.79,.05,rightLeg);
-  const badgeTexture=makeTextTexture(String(number));
-  const badge=new THREE.Sprite(new THREE.SpriteMaterial({map:badgeTexture,transparent:true,depthTest:true}));
-  badge.scale.set(1.16,.47,1);badge.position.y=3.1;root.add(badge);
-  const nameLabel=makeLabel(name,team==='blue'?'#2b90ca':'#d75e5a');root.add(nameLabel);
   const ring=new THREE.Mesh(new THREE.RingGeometry(.64,.79,24),new THREE.MeshBasicMaterial({color:team==='blue'?0x7de7ff:0xff9b91,transparent:true,opacity:.82,side:THREE.DoubleSide}));
   ring.rotation.x=-Math.PI/2;ring.position.y=.08;root.add(ring);
-  if(isLocal){ring.material.color.set(0xffec80);badge.visible=false;nameLabel.visible=false;}
+  if(isLocal)ring.material.color.set(0xffec80);
   scene.add(root);
-  return {root,body,leftArm,rightArm,leftLeg,rightLeg,forehead,badge,number,team,walk:0};
+  return {root,body,leftArm,rightArm,leftLeg,rightLeg,forehead,number,team,walk:0};
 }
 function changeNumber(avatar, number) {
   if(avatar.number===number)return;
-  avatar.forehead.material.map.dispose();avatar.badge.material.map.dispose();
+  avatar.forehead.material.map.dispose();
   avatar.forehead.material.map=makeTextTexture(String(number));
-  avatar.badge.material.map=makeTextTexture(String(number));
-  avatar.forehead.material.needsUpdate=true;avatar.badge.material.needsUpdate=true;
+  avatar.forehead.material.needsUpdate=true;
   avatar.number=number;
 }
 function addTree(x,z) {
@@ -834,7 +823,7 @@ function drawTarget(){
       return true;
     }).sort((a,b)=>a.distance-b.distance)[0];
   if(!enemy){targetName.textContent='CHƯA PHÁT HIỆN';targetDistance.textContent='Đi tìm và nhìn về phía đối thủ';targetCard.classList.remove('ready');return;}
-  targetName.textContent=`${enemy.name} · #${enemy.number}`;
+  targetName.textContent=enemy.name;
   targetDistance.textContent=enemy.distance<=8?`${enemy.distance.toFixed(1)}m · TRONG TẦM`:`${enemy.distance.toFixed(1)}m · ĐẾN GẦN HƠN`;
   targetCard.classList.toggle('ready',enemy.distance<=8);
 }
