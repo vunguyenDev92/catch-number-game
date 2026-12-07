@@ -16,7 +16,7 @@
     <header class="hud">
       <div class="hud-top">
         <div class="logo"><span>#</span><strong>SỐ TRÊN TRÁN <b>3D</b></strong></div>
-        <button class="room-code" id="roomCodeButton" type="button" title="Sao chép mã phòng">PHÒNG <b id="roomCode">------</b> ▢</button>
+        <button class="room-code" id="roomCodeButton" type="button" title="Sao chép mã phòng"><span id="roomModeLabel">PHÒNG</span> <b id="roomCode">------</b> ▢</button>
       </div>
       <div class="match-panel">
         <div class="team-score blue"><span>PHE XANH</span><b id="blueScore">0</b></div>
@@ -25,7 +25,7 @@
       </div>
       <div class="hud-bottom">
         <div class="my-team" id="myTeam">CHƯA CHỌN PHE</div>
-        <div class="player-count"><span class="live-dot"></span><span id="playerCount">0</span> NGƯỜI CHƠI</div>
+        <div class="player-count"><span class="live-dot"></span><span id="playerCount">0</span> <span id="playerTypeLabel">NGƯỜI CHƠI</span></div>
       </div>
     </header>
 
@@ -55,13 +55,15 @@
 
     <div class="overlay" id="overlay">
       <div class="menu-card">
-        <div class="menu-badge">✦ GAME 3D NHIỀU NGƯỜI CHƠI ✦</div>
+        <div class="menu-badge">✦ ĐẤU ĐỘI 3D ✦</div>
         <div class="duel-art" aria-hidden="true"><div class="block-person block-blue"><i></i><span>24</span><b></b></div><div class="versus">VS</div><div class="block-person block-red"><i></i><span>68</span><b></b></div></div>
         <h1>SỐ TRÊN<br><em>TRÁN 3D</em></h1>
         <p id="menuDescription">Chạy quanh bản đồ, tìm phe đối thủ và nhập số trên trán họ để ghi điểm cho đội!</p>
         <div class="menu-form" id="menuForm">
           <label for="nameInput">TÊN CỦA BẠN</label>
           <input id="nameInput" maxlength="18" autocomplete="nickname" placeholder="Nhập tên của bạn">
+          <button class="bot-button" id="botButton" type="button">CHƠI VỚI MÁY <span>◆</span></button>
+          <div class="online-label">CHƠI VỚI BẠN BÈ QUA MẠNG</div>
           <button class="create-button" id="createButton" type="button">TẠO PHÒNG MỚI</button>
           <div class="or-line"><span>HOẶC VÀO PHÒNG BẠN BÈ</span></div>
           <div class="join-row"><input id="joinInput" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="MÃ 6 KÝ TỰ"><button id="joinButton" type="button">VÀO PHÒNG</button></div>

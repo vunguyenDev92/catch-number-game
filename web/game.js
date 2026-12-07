@@ -16,6 +16,7 @@ const blue = 0x319fe0, red = 0xea6e68;
 const worldSize = 48;
 let renderer, scene, camera, sun, localAvatar;
 let session = null, players = new Map(), remoteAvatars = new Map();
+let botMatch = null;
 let typed = '', joyX = 0, joyY = 0, pointerId = null;
 let syncing = false, lastSync = 0, serverRemaining = 180000, lastFrame = performance.now();
 let matchEnded = false, myAlive = true, hintDismissed = false;
@@ -172,13 +173,15 @@ function showFeedback(text){feedbackEl.textContent=text;feedbackEl.classList.rem
 async function api(path,payload){const response=await fetch(`/api/${path}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});const data=await response.json();if(!response.ok)throw Error(data.error||'Kết nối thất bại.');return data;}
 function updateHud(state){
   $('roomCode').textContent=session.code;
+  $('roomModeLabel').textContent=session.mode==='bot'?'CHẾ ĐỘ':'PHÒNG';
   $('blueScore').textContent=state.room.blue;$('redScore').textContent=state.room.red;
   serverRemaining=state.room.remaining;lastSync=Date.now();
   const active=state.players.length;
   $('playerCount').textContent=active;
-  $('matchStatus').textContent=!state.room.startedAt?'CHỜ ĐỐI THỦ':active<2?'ĐỐI THỦ RỜI PHÒNG':'ĐANG THI ĐẤU';
+  $('playerTypeLabel').textContent=session.mode==='bot'?'NHÂN VẬT':'NGƯỜI CHƠI';
+  $('matchStatus').textContent=session.mode==='bot'?'CHƠI VỚI MÁY':!state.room.startedAt?'CHỜ ĐỐI THỦ':active<2?'ĐỐI THỦ RỜI PHÒNG':'ĐANG THI ĐẤU';
   if(!state.room.startedAt){$('centerHint').textContent=`MỜI BẠN BÈ: ${session.code}`;$('centerHint').classList.remove('hidden');}
-  else if(!hintDismissed){$('centerHint').textContent='TÌM PHE ĐỐI THỦ TRÊN BẢN ĐỒ';}
+  else if(!hintDismissed){$('centerHint').textContent=session.mode==='bot'?'TÌM BOT PHE ĐỎ TRÊN BẢN ĐỒ':'TÌM PHE ĐỐI THỦ TRÊN BẢN ĐỒ';}
   if(state.room.blue>=10||state.room.red>=10||state.room.remaining<=0)finishMatch(state.room);
 }
 function syncPlayers(rows){
@@ -206,24 +209,94 @@ function syncPlayers(rows){
   for(const [id,avatar] of remoteAvatars)if(!seen.has(id)){scene.remove(avatar.root);remoteAvatars.delete(id);players.delete(id);}
 }
 async function syncLoop(){
-  if(!session||matchEnded)return;
+  if(!session||session.mode==='bot'||matchEnded)return;
   if(syncing)return;
   syncing=true;
   try{
     const state=await api('sync',{code:session.code,id:session.id,token:session.token,x:session.x,z:session.z,rot:session.rot});
     updateHud(state);if(session)syncPlayers(state.players);
   }catch(err){showFeedback(err.message||'MẤT KẾT NỐI');}
-  finally{syncing=false;if(session&&!matchEnded)setTimeout(syncLoop,300);}
+  finally{syncing=false;if(session&&session.mode!=='bot'&&!matchEnded)setTimeout(syncLoop,300);}
+}
+function botNumber(){return 10+Math.floor(Math.random()*90);}
+function updateBotHud(time){
+  if(!botMatch||!session)return;
+  botMatch.lastHud=time;
+  const remaining=Math.max(0,180000-(time-botMatch.startedAt));
+  updateHud({room:{blue:botMatch.blue,red:botMatch.red,startedAt:botMatch.startedAt,remaining},players:[...players.values()]});
+}
+function startBotGame(){
+  const name=$('nameInput').value.trim()||'Người chơi';
+  players.clear();for(const avatar of remoteAvatars.values())scene.remove(avatar.root);remoteAvatars.clear();
+  if(localAvatar)scene.remove(localAvatar.root);
+  session={mode:'bot',code:'BOT',id:'you',team:'blue',x:0,z:17,rot:Math.PI,number:botNumber()};
+  localAvatar=createAvatar('blue',name,session.number,true);
+  localAvatar.root.position.set(session.x,0,session.z);
+  const player={id:session.id,name,team:'blue',x:session.x,z:session.z,rot:session.rot,number:session.number,alive:1,dead_at:0};
+  players.set(player.id,player);
+  const initial=[
+    {team:'blue',x:-4,z:15},{team:'blue',x:4,z:15},
+    {team:'red',x:-4,z:-13},{team:'red',x:0,z:-16},{team:'red',x:4,z:-13},
+  ];
+  const bots=initial.map((spot,index)=>{
+    const row={id:`bot-${index}`,name:`Máy ${spot.team==='blue'?'Xanh':'Đỏ'} ${spot.team==='blue'?index+1:index-1}`,team:spot.team,x:spot.x,z:spot.z,rot:spot.team==='blue'?Math.PI:0,number:botNumber(),alive:1,dead_at:0,cooldown:2+Math.random()*3,spawnX:spot.x,spawnZ:spot.z};
+    players.set(row.id,row);return row;
+  });
+  botMatch={blue:0,red:0,startedAt:performance.now(),lastHud:0,bots};
+  $('myTeam').textContent='BẠN: PHE XANH';$('myTeam').className='my-team blue';
+  overlay.classList.add('hidden');matchEnded=false;myAlive=true;hintDismissed=false;$('respawn').hidden=true;
+  setTyped('');syncPlayers([...players.values()]);updateBotHud(performance.now());
+}
+function advanceBots(dt,time){
+  if(!botMatch||!session||matchEnded)return;
+  const player=players.get(session.id);
+  player.x=session.x;player.z=session.z;player.rot=session.rot;
+  if(!player.alive&&time-player.dead_at>=3500){
+    player.alive=1;player.dead_at=0;player.number=botNumber();
+    session.x=0;session.z=17;myAlive=true;$('respawn').hidden=true;
+    localAvatar.root.visible=true;changeNumber(localAvatar,player.number);showFeedback('ĐÃ HỒI SINH!');
+  }
+  for(const bot of botMatch.bots){
+    if(!bot.alive){
+      if(time-bot.dead_at>=3500){
+        bot.alive=1;bot.dead_at=0;bot.number=botNumber();bot.cooldown=2.5;
+        bot.x=bot.spawnX;bot.z=bot.spawnZ;
+        const avatar=remoteAvatars.get(bot.id);if(avatar){avatar.root.visible=true;changeNumber(avatar,bot.number);}
+      }
+      continue;
+    }
+    bot.cooldown-=dt;
+    const targets=[...players.values()].filter(other=>other.team!==bot.team&&other.alive);
+    targets.sort((a,b)=>Math.hypot(a.x-bot.x,a.z-bot.z)-Math.hypot(b.x-bot.x,b.z-bot.z));
+    const target=targets[0];if(!target)continue;
+    const deltaX=target.x-bot.x,deltaZ=target.z-bot.z,distance=Math.hypot(deltaX,deltaZ);
+    if(distance>2.5){
+      const dx=deltaX/distance,dz=deltaZ/distance,step=(bot.team==='red'?3.15:2.9)*dt;
+      if(canMove(bot.x+dx*step,bot.z+dz*step)){bot.x+=dx*step;bot.z+=dz*step;}
+      else{const side=bot.id.endsWith('1')?-1:1;const sx=-dz*side,sz=dx*side;
+        if(canMove(bot.x+sx*step,bot.z+sz*step)){bot.x+=sx*step;bot.z+=sz*step;}}
+      bot.rot=Math.atan2(dx,dz);
+    }else if(bot.cooldown<=0){
+      target.alive=0;target.dead_at=time;botMatch[bot.team]++;
+      bot.cooldown=5+Math.random()*2;
+      if(target.id===session.id){myAlive=false;$('respawn').hidden=false;localAvatar.root.visible=false;showFeedback('BẠN BỊ HẠ GỤC!');}
+      else{const avatar=remoteAvatars.get(target.id);if(avatar)avatar.root.visible=false;}
+    }
+    const avatar=remoteAvatars.get(bot.id);
+    if(avatar){avatar.destX=bot.x;avatar.destZ=bot.z;avatar.destRot=bot.rot;}
+  }
+  if(time-botMatch.lastHud>200)updateBotHud(time);
 }
 async function enterRoom(action){
   const name=$('nameInput').value.trim()||'Người chơi';
   const code=$('joinInput').value.trim().toUpperCase();
   $('formError').textContent='';
   if(action==='join'&&code.length!==6){$('formError').textContent='Nhập mã phòng gồm 6 ký tự.';return;}
-  $('createButton').disabled=true;$('joinButton').disabled=true;
+  $('createButton').disabled=true;$('joinButton').disabled=true;$('botButton').disabled=true;
   try{
     const data=await api(action,{name,code});
-    session={...data,rot:data.team==='blue'?Math.PI:0};
+    session={...data,mode:'online',rot:data.team==='blue'?Math.PI:0};
+    botMatch=null;
     players.clear();for(const avatar of remoteAvatars.values())scene.remove(avatar.root);remoteAvatars.clear();
     if(localAvatar)scene.remove(localAvatar.root);
     localAvatar=createAvatar(data.team,name,data.number,true);
@@ -234,7 +307,7 @@ async function enterRoom(action){
     overlay.classList.add('hidden');matchEnded=false;myAlive=true;hintDismissed=false;
     setTyped('');syncLoop();
   }catch(err){$('formError').textContent=err.message||'Không thể vào phòng.';}
-  finally{$('createButton').disabled=false;$('joinButton').disabled=false;}
+  finally{$('createButton').disabled=false;$('joinButton').disabled=false;$('botButton').disabled=false;}
 }
 function nearestEnemy(number=null){
   if(!session)return null;
@@ -248,17 +321,25 @@ async function attack(){
   const target=nearestEnemy(number);
   if(!target){showFeedback('SAI SỐ HOẶC KHÔNG THẤY ĐỐI THỦ');return;}
   if(target.distance>8){showFeedback('ĐẾN GẦN ĐỐI THỦ HƠN!');return;}
+  if(session.mode==='bot'){
+    const bot=players.get(target.id);
+    if(!bot?.alive||!botMatch)return;
+    bot.alive=0;bot.dead_at=performance.now();botMatch.blue++;
+    const avatar=remoteAvatars.get(bot.id);if(avatar)avatar.root.visible=false;
+    showFeedback('HẠ GỤC BOT! +1 CHO ĐỘI');updateBotHud(performance.now());return;
+  }
   try{await api('attack',{code:session.code,id:session.id,token:session.token,targetId:target.id,number});showFeedback('HẠ GỤC! +1 CHO ĐỘI');syncLoop();}
   catch(err){showFeedback(err.message||'CHƯA HẠ ĐƯỢC ĐỐI THỦ');}
 }
 function finishMatch(room){
   if(matchEnded)return;matchEnded=true;
+  const wasBot=session.mode==='bot';
   const winner=room.blue>room.red?'PHE XANH':room.red>room.blue?'PHE ĐỎ':'HÒA';
   const myWin=(session.team==='blue'&&room.blue>room.red)||(session.team==='red'&&room.red>room.blue);
-  $('menuDescription').textContent=`${myWin?'CHIẾN THẮNG! ':''}${winner} ${winner==='HÒA'?'': 'THẮNG'} · Tỉ số ${room.blue} - ${room.red}. Tạo phòng mới để chơi tiếp!`;
+  $('menuDescription').textContent=`${myWin?'CHIẾN THẮNG! ':''}${winner} ${winner==='HÒA'?'': 'THẮNG'} · Tỉ số ${room.blue} - ${room.red}. ${wasBot?'Chơi lại với máy hoặc vào phòng bạn bè!':'Tạo phòng mới để chơi tiếp!'}`;
   $('menuForm').style.display='block';
   overlay.classList.remove('hidden');
-  session=null;
+  session=null;botMatch=null;
 }
 function updateJoystick(event){
   const rect=joystick.getBoundingClientRect();
@@ -278,9 +359,10 @@ $('keyDelete').addEventListener('click',()=>setTyped(typed.slice(0,-1)));
 $('clearButton').addEventListener('click',()=>setTyped(typed.slice(0,-1)));
 $('attackButton').addEventListener('click',attack);
 $('createButton').addEventListener('click',()=>enterRoom('create'));
+$('botButton').addEventListener('click',startBotGame);
 $('joinButton').addEventListener('click',()=>enterRoom('join'));
 $('joinInput').addEventListener('keydown',event=>{if(event.key==='Enter')enterRoom('join');});
-$('roomCodeButton').addEventListener('click',async()=>{if(!session)return;try{await navigator.clipboard.writeText(session.code);showFeedback('ĐÃ SAO CHÉP MÃ PHÒNG!');}catch{showFeedback(`MÃ PHÒNG: ${session.code}`);}});
+$('roomCodeButton').addEventListener('click',async()=>{if(!session)return;if(session.mode==='bot'){showFeedback('ĐANG CHƠI VỚI MÁY');return;}try{await navigator.clipboard.writeText(session.code);showFeedback('ĐÃ SAO CHÉP MÃ PHÒNG!');}catch{showFeedback(`MÃ PHÒNG: ${session.code}`);}});
 document.addEventListener('keydown',event=>{
   if(document.activeElement?.tagName==='INPUT')return;
   if(['w','a','s','d','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();keys.add(event.key.toLowerCase());}
@@ -314,6 +396,7 @@ function drawTarget(){
 }
 function frame(time){
   const dt=Math.min((time-lastFrame)/1000,.05);lastFrame=time;
+  if(session?.mode==='bot')advanceBots(dt,time);
   if(session&&localAvatar){
     let dx=joyX+(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
     let dz=joyY+(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0);
