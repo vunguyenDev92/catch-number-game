@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#10182e">
+  <meta name="description" content="Game 3D nhiều người chơi: di chuyển bằng joystick, tìm đối thủ và nhập số trên trán để ghi điểm cho đội của bạn.">
+  <title>Số Trên Trán 3D — Đấu đội</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="app">
+    <div id="scene3d" class="scene3d" aria-label="Bản đồ game 3D"></div>
+    <div class="vignette"></div>
+
+    <header class="hud">
+      <div class="hud-top">
+        <div class="logo"><span>#</span><strong>SỐ TRÊN TRÁN <b>3D</b></strong></div>
+        <button class="room-code" id="roomCodeButton" type="button" title="Sao chép mã phòng">PHÒNG <b id="roomCode">------</b> ▢</button>
+      </div>
+      <div class="match-panel">
+        <div class="team-score blue"><span>PHE XANH</span><b id="blueScore">0</b></div>
+        <div class="match-center"><span id="matchClock">03:00</span><small id="matchStatus">CHƯA VÀO PHÒNG</small></div>
+        <div class="team-score red"><b id="redScore">0</b><span>PHE ĐỎ</span></div>
+      </div>
+      <div class="hud-bottom">
+        <div class="my-team" id="myTeam">CHƯA CHỌN PHE</div>
+        <div class="player-count"><span class="live-dot"></span><span id="playerCount">0</span> NGƯỜI CHƠI</div>
+      </div>
+    </header>
+
+    <aside class="minimap" aria-label="Bản đồ nhỏ"><canvas id="minimap" width="112" height="112"></canvas><span>BẢN ĐỒ</span></aside>
+    <div class="center-hint" id="centerHint">DI CHUYỂN ĐỂ TÌM ĐỐI THỦ</div>
+    <div class="target-card" id="targetCard" aria-live="polite"><span>MỤC TIÊU GẦN BẠN</span><b id="targetName">CHƯA CÓ</b><small id="targetDistance">Tìm người chơi phe đối thủ</small></div>
+    <div class="feedback" id="feedback" role="status" aria-live="polite"></div>
+    <div class="respawn" id="respawn" hidden>ĐANG HỒI SINH...</div>
+
+    <div class="controls" id="controls">
+      <div class="move-control">
+        <div class="joystick-label">DI CHUYỂN</div>
+        <div class="joystick" id="joystick" aria-label="Joystick di chuyển" role="application"><div class="joystick-cross">+</div><div class="joystick-knob" id="joystickKnob"></div></div>
+        <div class="move-tip">KÉO ĐỂ CHẠY</div>
+      </div>
+      <div class="attack-control">
+        <div class="answer-bar"><span id="answerText">NHẬP SỐ</span><button type="button" id="clearButton" aria-label="Xóa số">⌫</button></div>
+        <div class="number-pad" id="numberPad" aria-label="Bàn phím số">
+          <button type="button" data-digit="1">1</button><button type="button" data-digit="2">2</button><button type="button" data-digit="3">3</button>
+          <button type="button" data-digit="4">4</button><button type="button" data-digit="5">5</button><button type="button" data-digit="6">6</button>
+          <button type="button" data-digit="7">7</button><button type="button" data-digit="8">8</button><button type="button" data-digit="9">9</button>
+          <button type="button" class="key-blank" disabled>·</button><button type="button" data-digit="0">0</button><button type="button" class="key-del" id="keyDelete" aria-label="Xóa chữ số cuối">C</button>
+        </div>
+        <button type="button" class="attack-button" id="attackButton">HẠ GỤC <span>⚡</span></button>
+      </div>
+    </div>
+
+    <div class="overlay" id="overlay">
+      <div class="menu-card">
+        <div class="menu-badge">✦ GAME 3D NHIỀU NGƯỜI CHƠI ✦</div>
+        <div class="duel-art" aria-hidden="true"><div class="block-person block-blue"><i></i><span>24</span><b></b></div><div class="versus">VS</div><div class="block-person block-red"><i></i><span>68</span><b></b></div></div>
+        <h1>SỐ TRÊN<br><em>TRÁN 3D</em></h1>
+        <p id="menuDescription">Chạy quanh bản đồ, tìm phe đối thủ và nhập số trên trán họ để ghi điểm cho đội!</p>
+        <div class="menu-form" id="menuForm">
+          <label for="nameInput">TÊN CỦA BẠN</label>
+          <input id="nameInput" maxlength="18" autocomplete="nickname" placeholder="Nhập tên của bạn">
+          <button class="create-button" id="createButton" type="button">TẠO PHÒNG MỚI</button>
+          <div class="or-line"><span>HOẶC VÀO PHÒNG BẠN BÈ</span></div>
+          <div class="join-row"><input id="joinInput" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="MÃ 6 KÝ TỰ"><button id="joinButton" type="button">VÀO PHÒNG</button></div>
+          <div class="form-error" id="formError" role="alert"></div>
+        </div>
+        <div class="menu-footer">🕹 JOYSTICK ĐỂ CHẠY &nbsp;·&nbsp; ⌨ NHẬP SỐ ĐỂ HẠ GỤC</div>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="/game.js"></script>
+</body>
+</html>
