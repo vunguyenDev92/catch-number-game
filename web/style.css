@@ -38,3 +38,4 @@
 
 @media(min-aspect-ratio:4/3){.hud-top .room-code{position:absolute;top:calc(env(safe-area-inset-top) + 92px);left:16px}}
 .photo-card img{aspect-ratio:1;object-fit:contain;max-height:calc(100dvh - 210px)}
+.vignette{background:linear-gradient(180deg,#1a3d6230 0%,transparent 24%,transparent 78%,#122b4554 100%)}
