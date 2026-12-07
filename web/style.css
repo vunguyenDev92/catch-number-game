@@ -37,5 +37,12 @@
 .photo-actions a[hidden]{display:none}
 
 @media(min-aspect-ratio:4/3){.hud-top .room-code{position:absolute;top:calc(env(safe-area-inset-top) + 92px);left:16px}}
+
+/* First person camera and aim marker */
+.scene3d canvas{touch-action:none}
+.view-reticle{position:absolute;z-index:6;left:50%;top:50%;width:30px;height:30px;transform:translate(-50%,-50%);pointer-events:none}
+.view-reticle:before,.view-reticle:after{content:"";position:absolute;background:#fff7db;box-shadow:0 1px 2px #173451,0 0 3px #173451}
+.view-reticle:before{width:6px;height:2px;left:0;top:14px;box-shadow:22px 0 #fff7db,0 1px 2px #173451}
+.view-reticle:after{width:2px;height:6px;left:14px;top:0;box-shadow:0 22px #fff7db,0 1px 2px #173451}
 .photo-card img{aspect-ratio:1;object-fit:contain;max-height:calc(100dvh - 210px)}
 .vignette{background:linear-gradient(180deg,#1a3d6230 0%,transparent 24%,transparent 78%,#122b4554 100%)}

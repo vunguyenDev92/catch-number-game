@@ -21,6 +21,7 @@ let typed = '', joyX = 0, joyY = 0, pointerId = null;
 let syncing = false, lastSync = 0, serverRemaining = matchDuration, lastFrame = performance.now();
 let matchEnded = false, myAlive = true, hintDismissed = false;
 let binocularActive = false, sprintActive = false, paused = false, jumpStarted = 0, lastPhotoAt = 0;
+let viewYaw = Math.PI, viewPitch = 0, lookPointerId = null, lookX = 0, lookY = 0;
 const photos = [];
 let photoIndex = 0;
 const keys = new Set();
@@ -110,14 +111,14 @@ function batchStaticBoxes(){
     batch.instanceMatrix.needsUpdate=true;scene.add(batch);
   }
 }
-function makeTextTexture(text, foreground='#253755', background='#fff6d9', width=256, height=96) {
+function makeTextTexture(text, width=256, height=96) {
   const canvas = document.createElement('canvas'); canvas.width=width; canvas.height=height;
   const c = canvas.getContext('2d');
-  c.fillStyle = '#223452'; c.fillRect(0,0,width,height);
-  c.fillStyle = background; c.fillRect(7,7,width-14,height-14);
-  c.fillStyle = foreground; c.textAlign='center'; c.textBaseline='middle';
-  c.font = `900 ${text.length>9?37:59}px Arial, sans-serif`;
-  c.fillText(text,width/2,height/2+3,width-18);
+  c.fillStyle='#263b56';c.fillRect(0,0,width,height);
+  c.fillStyle='#fff4d8';c.fillRect(7,7,width-14,height-14);
+  c.textAlign='center'; c.textBaseline='middle';
+  c.font = '900 72px Arial, sans-serif';
+  c.fillStyle='#223452';c.fillText(text,width/2,height/2+3,width-20);
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace=THREE.SRGBColorSpace;
   return texture;
 }
@@ -144,9 +145,9 @@ function createAvatar(team, name, number, isLocal=false) {
   box(.07,.11,.045,materials.dark,-.21,-.11,.495,head);
   box(.07,.11,.045,materials.dark,.21,-.11,.495,head);
   box(.19,.045,.045,materials.dark,0,-.32,.43,head);
-  const foreheadMat=new THREE.MeshBasicMaterial({map:makeTextTexture(String(number)),transparent:true,side:THREE.DoubleSide});
-  const forehead=new THREE.Mesh(new THREE.PlaneGeometry(.68,.32),foreheadMat);
-  forehead.position.set(0,.20,.429); head.add(forehead);
+  const foreheadMat=new THREE.MeshBasicMaterial({map:makeTextTexture(String(number)),transparent:true,side:THREE.FrontSide,depthWrite:false});
+  const forehead=new THREE.Mesh(new THREE.PlaneGeometry(.68,.27),foreheadMat);
+  forehead.position.set(0,.17,.425); head.add(forehead);
   const leftArm=new THREE.Group(), rightArm=new THREE.Group();
   leftArm.position.set(-.61,1.72,0); rightArm.position.set(.61,1.72,0);
   body.add(leftArm,rightArm);
@@ -425,19 +426,51 @@ function buildWorld() {
   }
   buildNavigation();
   batchStaticBoxes();
-  camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,180);
+  camera=new THREE.PerspectiveCamera(68,innerWidth/innerHeight,.1,180);
   camera.position.set(0,8,45);camera.lookAt(0,1,32);
   renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.setSize(innerWidth,innerHeight);
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   sceneHost.appendChild(renderer.domElement);
+  renderer.domElement.addEventListener('pointerdown',event=>{
+    if(!session||lookPointerId!==null)return;
+    lookPointerId=event.pointerId;lookX=event.clientX;lookY=event.clientY;
+    renderer.domElement.setPointerCapture(event.pointerId);
+  });
+  renderer.domElement.addEventListener('pointermove',event=>{
+    if(event.pointerId!==lookPointerId||!session)return;
+    viewYaw+=(event.clientX-lookX)*.004;
+    viewPitch=THREE.MathUtils.clamp(viewPitch-(event.clientY-lookY)*.0035,-1.1,1.1);
+    lookX=event.clientX;lookY=event.clientY;
+    session.rot=viewYaw;
+  });
+  const stopLooking=event=>{if(event.pointerId===lookPointerId)lookPointerId=null;};
+  renderer.domElement.addEventListener('pointerup',stopLooking);
+  renderer.domElement.addEventListener('pointercancel',stopLooking);
+  renderer.domElement.addEventListener('lostpointercapture',stopLooking);
   addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
 }
 function snapCamera(){
   if(!session||!camera)return;
-  const forward=session.team==='red'?1:-1;
-  camera.position.set(session.x,5.3,session.z-forward*7.4);
-  camera.lookAt(session.x,1.65,session.z+forward*6.5);
+  viewYaw=session.rot;viewPitch=0;
+  camera.position.set(session.x,2.34,session.z);
+  aimCamera(2.34);
+}
+function aimCamera(eyeY){
+  const horizontal=Math.cos(viewPitch);
+  camera.lookAt(camera.position.x+Math.sin(viewYaw)*horizontal*10,eyeY+Math.sin(viewPitch)*10,camera.position.z+Math.cos(viewYaw)*horizontal*10);
+}
+function faceVisibleToViewer(player,x,z){
+  const distance=Math.hypot(x-player.x,z-player.z);
+  return distance>.01&&(Math.sin(player.rot||0)*(x-player.x)+Math.cos(player.rot||0)*(z-player.z))/distance>.3;
+}
+function hasSightLine(x1,z1,x2,z2){
+  const steps=Math.ceil(Math.hypot(x2-x1,z2-z1)/.55);
+  for(let i=2;i<steps-1;i++){
+    const t=i/steps,x=x1+(x2-x1)*t,z=z1+(z2-z1)*t;
+    if(solidRects.some(r=>Math.abs(x-r.x)<r.hx&&Math.abs(z-r.z)<r.hz)||obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r*.68))return false;
+  }
+  return true;
 }
 function canMove(x,z){return Math.abs(x)<worldSize/2-1.5&&Math.abs(z)<worldSize/2-1.5&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.42)&&!solidRects.some(r=>Math.abs(x-r.x)<r.hx+.38&&Math.abs(z-r.z)<r.hz+.38);}
 function buildNavigation(){
@@ -636,6 +669,10 @@ async function enterRoom(action){
 function nearestEnemy(number=null){
   if(!session)return null;
   return [...players.values()].filter(p=>p.id!==session.id&&p.team!==session.team&&p.alive&&!p.hidden&&(number===null||p.number===number))
+    .filter(p=>{
+      const point=new THREE.Vector3(p.x,2.38,p.z).project(camera);
+      return point.z>-1&&point.z<1&&Math.abs(point.x)<.65&&Math.abs(point.y)<.7&&faceVisibleToViewer(p,session.x,session.z)&&hasSightLine(session.x,session.z,p.x,p.z);
+    })
     .map(p=>({...p,distance:Math.hypot(p.x-session.x,p.z-session.z)})).sort((a,b)=>a.distance-b.distance)[0]||null;
 }
 async function attack(){
@@ -695,7 +732,7 @@ function toggleBinocular(){
   binocularActive=!binocularActive;
   $('binocularView').hidden=!binocularActive;
   $('binocularButton').classList.toggle('active',binocularActive);
-  camera.fov=binocularActive?27:58;camera.updateProjectionMatrix();
+  camera.fov=binocularActive?27:68;camera.updateProjectionMatrix();
   showFeedback(binocularActive?'ĐANG DÙNG ỐNG NHÒM':'ĐÃ CẤT ỐNG NHÒM');
 }
 function showPhoto(index){
@@ -703,9 +740,9 @@ function showPhoto(index){
   photoIndex=(index+photos.length)%photos.length;
   const photo=photos[photoIndex];
   $('photoImage').src=photo.src;
-  $('photoCaption').textContent=`${photo.name} · Số ${photo.number} · Ảnh ${photoIndex+1}/${photos.length}`;
+  $('photoCaption').textContent=`${photo.name} · Ảnh ${photoIndex+1}/${photos.length}`;
   $('downloadPhoto').href=photo.src;$('downloadPhoto').hidden=false;
-  $('downloadPhoto').download=`tran-dau-${photo.number}.png`;
+  $('downloadPhoto').download=`tran-dau-anh-${photoIndex+1}.png`;
 }
 function takePhoto(){
   if(!session||!myAlive)return;
@@ -714,7 +751,7 @@ function takePhoto(){
     .map(p=>{
       const point=new THREE.Vector3(p.x,2.3,p.z).project(camera);
       return {p,point,distance:Math.hypot(p.x-session.x,p.z-session.z)};
-    }).filter(item=>item.distance<=(binocularActive?26:16)&&item.point.z<1&&item.point.z>-1&&Math.abs(item.point.x)<.64&&Math.abs(item.point.y)<.56)
+    }).filter(item=>item.distance<=(binocularActive?26:16)&&item.point.z<1&&item.point.z>-1&&Math.abs(item.point.x)<.64&&Math.abs(item.point.y)<.56&&faceVisibleToViewer(item.p,session.x,session.z)&&hasSightLine(session.x,session.z,item.p.x,item.p.z))
     .sort((a,b)=>(Math.abs(a.point.x)+Math.abs(a.point.y)*.7+a.distance*.006)-(Math.abs(b.point.x)+Math.abs(b.point.y)*.7+b.distance*.006));
   const target=candidates[0];
   if(!target){showFeedback('HƯỚNG MÁY ẢNH VỀ KHUÔN MẶT!');return;}
@@ -729,9 +766,9 @@ function takePhoto(){
   const context=photoCanvas.getContext('2d');
   context.drawImage(source,px-size/2,py-size*.44,size,size,0,0,320,320);
   context.fillStyle='#10233acc';context.fillRect(0,276,320,44);
-  context.fillStyle='#fff';context.font='bold 23px Arial';context.fillText(`${target.p.name}  #${target.p.number}`,14,305,292);
+  context.fillStyle='#fff';context.font='bold 23px Arial';context.fillText(target.p.name,14,305,292);
   const src=photoCanvas.toDataURL('image/png');
-  photos.push({src,name:target.p.name,number:target.p.number});
+  photos.push({src,name:target.p.name});
   if(photos.length>12)photos.shift();
   lastPhotoAt=performance.now();$('photoCount').textContent=`ẢNH ${photos.length}`;
   showPhoto(photos.length-1);$('photoPanel').hidden=false;
@@ -743,7 +780,8 @@ function resetTools(){
   $('binocularView').hidden=true;$('binocularButton').classList.remove('active');
   $('photoPanel').hidden=true;$('pausePanel').hidden=true;
   setTypeOpen(false);applyHideState(false);
-  if(camera){camera.fov=58;camera.updateProjectionMatrix();}
+  if(camera){camera.fov=68;camera.updateProjectionMatrix();}
+  lookPointerId=null;
 }
 joystick.addEventListener('pointerdown',event=>{if(!session)return;pointerId=event.pointerId;joystick.setPointerCapture(pointerId);updateJoystick(event);});
 joystick.addEventListener('pointermove',event=>{if(event.pointerId===pointerId)updateJoystick(event);});
@@ -813,14 +851,10 @@ function drawTarget(){
     .map(p=>({...p,distance:Math.hypot(p.x-session.x,p.z-session.z)}))
     .filter(p=>{
       if(p.distance>12)return false;
+      if(!faceVisibleToViewer(p,session.x,session.z))return false;
       const point=new THREE.Vector3(p.x,2.25,p.z).project(camera);
       if(point.z<=-1||point.z>=1||Math.abs(point.x)>.88||Math.abs(point.y)>.9)return false;
-      const steps=Math.ceil(p.distance/.55);
-      for(let i=2;i<steps-1;i++){
-        const t=i/steps,x=session.x+(p.x-session.x)*t,z=session.z+(p.z-session.z)*t;
-        if(solidRects.some(r=>Math.abs(x-r.x)<r.hx&&Math.abs(z-r.z)<r.hz)||obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r*.68))return false;
-      }
-      return true;
+      return hasSightLine(session.x,session.z,p.x,p.z);
     }).sort((a,b)=>a.distance-b.distance)[0];
   if(!enemy){targetName.textContent='CHƯA PHÁT HIỆN';targetDistance.textContent='Đi tìm và nhìn về phía đối thủ';targetCard.classList.remove('ready');return;}
   targetName.textContent=enemy.name;
@@ -835,15 +869,15 @@ function frame(time){
     else advanceBots(dt,time);
   }
   if(session&&localAvatar){
-    const forward=session.team==='red'?1:-1;
-    let dx=joyX+(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
-    let dz=(joyY+(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0))*(forward===1?-1:1);
+    const strafe=joyX+(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
+    const advance=-joyY+(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0);
+    let dx=Math.cos(viewYaw)*strafe+Math.sin(viewYaw)*advance;
+    let dz=-Math.sin(viewYaw)*strafe+Math.cos(viewYaw)*advance;
     const len=Math.hypot(dx,dz);if(len>1){dx/=len;dz/=len;}
     if(myAlive&&len>.05&&!matchEnded&&!paused){
       const step=(sprintActive||keys.has('shift')?9.1:6.4)*dt;
       if(canMove(session.x+dx*step,session.z))session.x+=dx*step;
       if(canMove(session.x,session.z+dz*step))session.z+=dz*step;
-      session.rot=Math.atan2(dx,dz);
       localAvatar.walk+=dt*11;
       if(!hintDismissed){hintDismissed=true;$('centerHint').classList.add('hidden');}
     }else localAvatar.walk=0;
@@ -852,14 +886,15 @@ function frame(time){
     const jumpProgress=(time-jumpStarted)/650;
     const jumpY=jumpProgress>=0&&jumpProgress<=1?Math.sin(jumpProgress*Math.PI)*.82:0;
     localAvatar.root.position.set(session.x,jumpY,session.z);
-    localAvatar.root.visible=myAlive&&!binocularActive;
+    session.rot=viewYaw;
+    localAvatar.root.visible=false;
     localAvatar.body.rotation.y=session.rot;
     const swing=Math.sin(localAvatar.walk)*.48;
     localAvatar.leftLeg.rotation.x=swing;localAvatar.rightLeg.rotation.x=-swing;
     localAvatar.leftArm.rotation.x=-swing;localAvatar.rightArm.rotation.x=swing;
-    const desired=binocularActive?new THREE.Vector3(session.x,3.1,session.z-forward*1.35):new THREE.Vector3(session.x,5.3,session.z-forward*7.4);
-    camera.position.lerp(desired,Math.min(1,dt*5));
-    camera.lookAt(session.x,1.65,session.z+forward*(binocularActive?13:6.5));
+    const eyeY=2.34+jumpY;
+    camera.position.set(session.x,eyeY,session.z);
+    aimCamera(eyeY);
     for(const house of houses){const nearby=Math.abs(session.x-house.x)<2.35&&Math.abs(session.z-house.z)<2.1;for(const roof of house.roofs)roof.material.opacity=nearby?0.16:1;house.roofDetail.visible=!nearby;}
     const remaining=Math.max(0,serverRemaining-(Date.now()-lastSync));
     const seconds=Math.ceil(remaining/1000);$('matchClock').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
