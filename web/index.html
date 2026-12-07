@@ -15,6 +15,7 @@
 
     <header class="hud">
       <div class="hud-top">
+        <button class="menu-button" id="menuButton" type="button" aria-label="Mở menu">☰</button>
         <div class="logo"><span>#</span><strong>TRÁN ĐẤU <b>3D</b></strong></div>
         <button class="room-code" id="roomCodeButton" type="button" title="Sao chép mã phòng"><span id="roomModeLabel">PHÒNG</span> <b id="roomCode">------</b> ▢</button>
       </div>
@@ -34,6 +35,8 @@
     <div class="target-card" id="targetCard" aria-live="polite"><span>MỤC TIÊU GẦN BẠN</span><b id="targetName">CHƯA CÓ</b><small id="targetDistance">Tìm người chơi phe đối thủ</small></div>
     <div class="feedback" id="feedback" role="status" aria-live="polite"></div>
     <div class="respawn" id="respawn" hidden>ĐANG HỒI SINH...</div>
+    <div class="hide-status" id="hideStatus" hidden>◈ ĐANG ẨN NẤP</div>
+    <div class="binocular-view" id="binocularView" hidden><span class="binocular-reticle">＋</span><span class="binocular-label">ỐNG NHÒM · NHẤN LẠI ĐỂ THOÁT</span></div>
 
     <div class="controls" id="controls">
       <div class="move-control">
@@ -41,7 +44,9 @@
         <div class="joystick" id="joystick" aria-label="Joystick di chuyển" role="application"><div class="joystick-cross">+</div><div class="joystick-knob" id="joystickKnob"></div></div>
         <div class="move-tip">KÉO ĐỂ CHẠY</div>
       </div>
-      <div class="attack-control">
+      <div class="right-actions"><button id="jumpButton" class="round-action" type="button" aria-label="Nhảy">↑<span>NHẢY</span></button><button id="sprintButton" class="round-action" type="button" aria-label="Chạy nhanh">✦<span>CHẠY</span></button><button id="typeTrigger" class="type-trigger" type="button" aria-label="Mở bàn phím nhập số">⌨<span>NHẬP SỐ</span></button></div>
+      <div class="attack-control" id="attackControl" hidden>
+        <div class="type-header"><span>⌨ NHẬP SỐ TRÊN TRÁN</span><button id="closeTypeButton" type="button" aria-label="Đóng bàn phím">×</button></div>
         <div class="answer-bar"><span id="answerText">NHẬP SỐ</span><button type="button" id="clearButton" aria-label="Xóa số">⌫</button></div>
         <div class="number-pad" id="numberPad" aria-label="Bàn phím số">
           <button type="button" data-digit="1">1</button><button type="button" data-digit="2">2</button><button type="button" data-digit="3">3</button>
@@ -52,11 +57,22 @@
         <button type="button" class="attack-button" id="attackButton">HẠ GỤC <span>⚡</span></button>
       </div>
     </div>
+    <div class="hotbar" aria-label="Công cụ hỗ trợ">
+      <button type="button" id="cameraButton" title="Chụp khuôn mặt đối thủ" aria-label="Chụp khuôn mặt đối thủ"><img src="/assets/camera.png" alt=""><span>MÁY ẢNH</span></button>
+      <button type="button" id="binocularButton" title="Dùng ống nhòm" aria-label="Dùng ống nhòm"><img src="/assets/binoculars.png" alt=""><span>ỐNG NHÒM</span></button>
+      <button type="button" id="hideButton" title="Ẩn nấp khi ở trong nhà" aria-label="Ẩn nấp khi ở trong nhà"><b>⌂</b><span>ẨN NẤP</span></button>
+      <button type="button" id="albumButton" title="Xem ảnh đã chụp" aria-label="Xem ảnh đã chụp"><b>▧</b><span id="photoCount">ẢNH 0</span></button>
+    </div>
+
+    <div class="photo-panel" id="photoPanel" hidden role="dialog" aria-label="Album ảnh">
+      <div class="photo-card"><div class="photo-top"><strong id="photoTitle">ẢNH ĐÃ CHỤP</strong><button id="photoClose" type="button" aria-label="Đóng ảnh">×</button></div><img id="photoImage" alt="Ảnh khuôn mặt đối thủ đã chụp"><p id="photoCaption">Chưa có ảnh nào.</p><div class="photo-actions"><button id="photoPrev" type="button">‹ TRƯỚC</button><button id="photoNext" type="button">SAU ›</button><a id="downloadPhoto" download="tran-dau-anh.png">LƯU ẢNH</a></div></div>
+    </div>
+    <div class="pause-panel" id="pausePanel" hidden role="dialog" aria-label="Tạm dừng"><div><h2>TRÁN ĐẤU 3D</h2><p>Trận đấu vẫn tiếp tục khi bạn mở menu.</p><button id="resumeButton" type="button">TIẾP TỤC</button><button id="leaveButton" type="button">RỜI TRẬN</button></div></div>
 
     <div class="overlay" id="overlay">
       <div class="menu-card">
         <div class="menu-badge">✦ ĐẤU ĐỘI 3D ✦</div>
-        <div class="duel-art" aria-hidden="true"><div class="block-person block-blue"><i></i><span>24</span><b></b></div><div class="versus">VS</div><div class="block-person block-red"><i></i><span>68</span><b></b></div></div>
+        <div class="duel-art" aria-hidden="true"><div class="block-person block-blue"><i></i><span>731</span><b></b></div><div class="versus">VS</div><div class="block-person block-red"><i></i><span>593</span><b></b></div></div>
         <h1>TRÁN<br><em>ĐẤU!</em></h1>
         <p id="menuDescription">Nhìn trán, nhập số, hạ đối thủ. Chạy quanh bản đồ và đưa phe bạn đến chiến thắng!</p>
         <div class="menu-form" id="menuForm">

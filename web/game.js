@@ -14,14 +14,18 @@ const minimap = $('minimap');
 const mapCtx = minimap.getContext('2d');
 const blue = 0x319fe0, red = 0xea6e68;
 const worldSize = 48;
-let renderer, scene, camera, sun, localAvatar;
+let renderer, scene, camera, sun, localAvatar, windmillRotor;
 let session = null, players = new Map(), remoteAvatars = new Map();
 let botMatch = null;
 let typed = '', joyX = 0, joyY = 0, pointerId = null;
 let syncing = false, lastSync = 0, serverRemaining = 180000, lastFrame = performance.now();
 let matchEnded = false, myAlive = true, hintDismissed = false;
+let binocularActive = false, sprintActive = false, paused = false, jumpStarted = 0, lastPhotoAt = 0;
+const photos = [];
+let photoIndex = 0;
 const keys = new Set();
 const obstacles = [];
+const solidRects = [], houses = [];
 let lastMapDraw = 0, lastTargetDraw = 0;
 
 function mat(color, extra = {}) { return new THREE.MeshLambertMaterial({ color, ...extra }); }
@@ -109,15 +113,55 @@ function addTree(x,z) {
   return trunk;
 }
 function addHouse(x,z,team) {
-  const wall=mat(team==='blue'?0x8ac7dc:0xd9a096);
-  box(4.3,2.8,4.1,wall,x,1.4,z);
-  box(4.9,.45,4.7,materials.dark,x,3.02,z);
-  box(.95,1.7,.07,materials.wood,x,1,z+2.1);
-  box(.7,.7,.08,materials.white,x-1.2,1.8,z+2.1);
-  obstacles.push({x,z,r:3.05});
+  const wall=mat(team==='blue'?0xd6c7a5:0xe3c29d),trim=mat(0x7b543e),roofMat=mat(team==='blue'?0x526987:0x9b6455,{transparent:true,opacity:1});
+  const doorSide=z>0?-1:1;
+  box(5.9,.24,5.4,mat(0xbda47d),x,.09,z);
+  box(5.9,3.1,.4,wall,x,1.55,z-doorSide*2.5);solidRects.push({x,z:z-doorSide*2.5,hx:2.95,hz:.2});
+  for(const side of [-1,1]){
+    box(.4,3.1,5.4,wall,x+side*2.75,1.55,z);solidRects.push({x:x+side*2.75,z,hx:.2,hz:2.7});
+    box(2.1,3.1,.4,wall,x+side*1.9,1.55,z+doorSide*2.5);
+    solidRects.push({x:x+side*1.9,z:z+doorSide*2.5,hx:1.05,hz:.2});
+    box(.28,3.2,.28,trim,x+side*2.6,1.6,z+doorSide*2.53);
+    box(.75,.8,.08,mat(0x8ec5de),x+side*1.8,1.83,z+doorSide*2.74);
+  }
+  box(1.8,.38,.48,trim,x,2.95,z+doorSide*2.52);
+  box(.25,3.2,.25,trim,x-2.72,1.6,z-doorSide*2.51);
+  box(.25,3.2,.25,trim,x+2.72,1.6,z-doorSide*2.51);
+  const roofLeft=box(3.6,.42,6.1,roofMat,x-1.45,3.55,z);roofLeft.rotation.z=.25;
+  const roofRight=box(3.6,.42,6.1,roofMat,x+1.45,3.55,z);roofRight.rotation.z=-.25;
+  box(.8,1,.8,mat(0x9e6b55),x+1.5,4.2,z-1.1);
+  houses.push({x,z,roofs:[roofLeft,roofRight]});
+}
+function insideHouse(x,z){return houses.some(h=>Math.abs(x-h.x)<2.15&&Math.abs(z-h.z)<1.9);}
+function addCastle(){
+  const stone=mat(0x9ba8b4),light=mat(0xb8c2c7),dark=mat(0x65778d),flag=mat(0x2f82d6);
+  box(20,7,3.7,stone,0,3.5,-28);
+  box(4.3,7.5,4.8,dark,-7,3.75,-26.7);box(4.3,7.5,4.8,dark,7,3.75,-26.7);
+  box(4.7,8.5,4.7,stone,-11,4.25,-27);box(4.7,8.5,4.7,stone,11,4.25,-27);
+  box(4.3,2.4,.18,mat(0x4c4137),0,1.2,-25.95);
+  for(let x=-9;x<=9;x+=2)box(1.1,1.2,3.9,light,x,7.5,-28);
+  for(const tx of [-11,11]){
+    for(let i=-2;i<=2;i++)box(.85,1.15,4.9,light,tx+i*.95,8.95,-27);
+    box(.16,3,.16,dark,tx,10.3,-27);
+    box(1.5,.85,.1,flag,tx+.75,11.45,-27);
+    box(.7,1.3,.11,mat(0x32495f),tx,5.4,-24.55);
+  }
+  for(const tx of [-6,6]){box(.14,3.1,.14,dark,tx,8.7,-25.95);box(1.25,2.2,.1,flag,tx,7.9,-25.75);}
+}
+function addWindmill(){
+  const x=-20,z=-12,stone=mat(0xdac59f),wood=mat(0x87674c),cloth=mat(0xf3e6d4);
+  box(4.2,5,4.2,stone,x,2.5,z);box(5,.65,5,wood,x,5.25,z);
+  box(1.2,2.1,.12,wood,x,1.1,z+2.17);
+  windmillRotor=new THREE.Group();windmillRotor.position.set(x,5.2,z+2.7);scene.add(windmillRotor);
+  box(.45,.45,.5,wood,0,0,0,windmillRotor);
+  for(let i=0;i<4;i++){
+    const blade=new THREE.Group();blade.rotation.z=i*Math.PI/2;windmillRotor.add(blade);
+    box(.18,3.6,.2,wood,0,1.8,0,blade);
+    box(1.12,2.5,.08,cloth,0,2.15,.14,blade);
+  }
 }
 function buildWorld() {
-  scene=new THREE.Scene();scene.background=new THREE.Color(0x9ccced);scene.fog=new THREE.Fog(0x9ccced,26,76);
+  scene=new THREE.Scene();scene.background=new THREE.Color(0x79b8fa);scene.fog=new THREE.Fog(0x9fcdf3,38,95);
   scene.add(new THREE.HemisphereLight(0xe4f5ff,0x5f805e,2.0));
   sun=new THREE.DirectionalLight(0xfff0c4,2.4);sun.position.set(-9,19,12);sun.castShadow=true;
   sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-30;sun.shadow.camera.right=30;sun.shadow.camera.top=30;sun.shadow.camera.bottom=-30;
@@ -126,28 +170,35 @@ function buildWorld() {
   const tileMat=new THREE.MeshLambertMaterial({vertexColors:false});
   const ground=new THREE.InstancedMesh(tileGeom,tileMat,24*24);
   ground.receiveShadow=true;
-  const dummy=new THREE.Object3D();const shades=[0x7eba73,0x80c177,0x75b66c,0x84c47b,0x71b268];
+  const dummy=new THREE.Object3D();const shades=[0x7bc769,0x8ed276,0x76c463,0x98d77c,0x78be60];
   for(let z=0;z<24;z++)for(let x=0;x<24;x++){
     const index=z*24+x;
     dummy.position.set(-23+x*2,-.13,-23+z*2);dummy.updateMatrix();ground.setMatrixAt(index,dummy.matrix);
     const nearRoad=Math.abs(-23+x*2)<3 || Math.abs(-23+z*2)<3;
-    ground.setColorAt(index,new THREE.Color(nearRoad?(index%4===0?0xb6ba8f:0xc4c39a):shades[(x*7+z*11+x*z)%shades.length]));
+    ground.setColorAt(index,new THREE.Color(nearRoad?(index%4===0?0xb7ad93:0xd6c9a9):shades[(x*7+z*11+x*z)%shades.length]));
   }
   ground.instanceMatrix.needsUpdate=true;scene.add(ground);
-  const edge=mat(0x506e63);
+  const edge=mat(0x587962);
   box(49,1.3,.7,edge,0,.55,-24.5);box(49,1.3,.7,edge,0,.55,24.5);
   box(.7,1.3,49,edge,-24.5,.55,0);box(.7,1.3,49,edge,24.5,.55,0);
-  const stone=mat(0xd9c89d), gold=mat(0xffd669);
-  box(5.6,.32,5.6,stone,0,.03,0);
-  box(1.1,2.2,1.1,gold,0,1.1,0);
-  box(2,.35,2,materials.dark,0,2.3,0);
-  obstacles.push({x:0,z:0,r:1.45});
+  const stone=mat(0xd9c8a8), wood=mat(0x8e6747),water=mat(0x55ade0,{transparent:true,opacity:.83});
+  box(4.4,.06,30,water,10,.02,-1);
+  for(let i=0;i<9;i++)box(6.2,.22,.42,wood,10,.18,-2+i*.55);
+  for(let i=0;i<23;i++){
+    const x=((i*17)%9)-4.5,z=-22+i*2.1;
+    box(.75,.05,.7,stone,x,.05,z);
+  }
+  box(5.6,.24,5.6,stone,0,.02,0);
+  box(.6,1.3,.6,wood,0,.65,0);
+  box(1.65,.25,1.65,mat(0xd6b778),0,1.45,0);
+  obstacles.push({x:0,z:0,r:.9});
   addHouse(-16,16,'blue');addHouse(16,-16,'red');
   addHouse(16,16,'blue');addHouse(-16,-16,'red');
+  addCastle();addWindmill();
   for(let i=0;i<31;i++){
     const angle=i*2.39996, r=7+(i*13%15);
     const x=Math.cos(angle)*r,z=Math.sin(angle)*r;
-    if(Math.abs(x)<5 || Math.abs(z)<5 || obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<4.3))continue;
+    if(Math.abs(x)<5 || Math.abs(z)<5 || houses.some(h=>Math.hypot(x-h.x,z-h.z)<6) || obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<4.3))continue;
     addTree(Math.round(x),Math.round(z));
   }
   const blueFlag=mat(blue),redFlag=mat(red);
@@ -159,16 +210,20 @@ function buildWorld() {
     const flower=mat(i%2?0xffe27d:0xffffff);
     box(.22,.22,.22,flower,x,.13,z);
   }
+  const cloud=mat(0xffffff);
+  for(const [x,y,z] of [[-13,17,-36],[12,18,-32],[1,16,-42]]){
+    box(4,.8,1.8,cloud,x,y,z);box(2.3,1.3,2,cloud,x-.9,y+.55,z);box(2.5,1.1,1.9,cloud,x+1,y+.45,z);
+  }
   camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,100);
   camera.position.set(0,8,28);camera.lookAt(0,1,16);
-  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance',preserveDrawingBuffer:true});
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.6));renderer.setSize(innerWidth,innerHeight);
   renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
   sceneHost.appendChild(renderer.domElement);
   addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
 }
-function canMove(x,z){return Math.abs(x)<23.1&&Math.abs(z)<23.1&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.42);}
-function setTyped(value){typed=value.slice(0,2);answerText.textContent=typed||'NHẬP SỐ';answerText.parentElement.classList.toggle('empty',!typed);}
+function canMove(x,z){return Math.abs(x)<23.1&&Math.abs(z)<23.1&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.42)&&!solidRects.some(r=>Math.abs(x-r.x)<r.hx+.38&&Math.abs(z-r.z)<r.hz+.38);}
+function setTyped(value){typed=value.slice(0,3);answerText.textContent=typed||'NHẬP SỐ';answerText.parentElement.classList.toggle('empty',!typed);}
 function showFeedback(text){feedbackEl.textContent=text;feedbackEl.classList.remove('show');void feedbackEl.offsetWidth;feedbackEl.classList.add('show');}
 async function api(path,payload){const response=await fetch(`/api/${path}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});const data=await response.json();if(!response.ok)throw Error(data.error||'Kết nối thất bại.');return data;}
 function updateHud(state){
@@ -197,6 +252,7 @@ function syncPlayers(rows){
       }
       if(Math.hypot(session.x-row.x,session.z-row.z)>3){session.x=row.x;session.z=row.z;}
       session.number=row.number;
+      if(session.mode==='online'&&session.hide!==Boolean(row.hidden))applyHideState(Boolean(row.hidden));
       localAvatar.root.visible=Boolean(row.alive);
       changeNumber(localAvatar,row.number);
       continue;
@@ -204,7 +260,7 @@ function syncPlayers(rows){
     let avatar=remoteAvatars.get(row.id);
     if(!avatar){avatar=createAvatar(row.team,row.name,row.number);avatar.root.position.set(row.x,0,row.z);remoteAvatars.set(row.id,avatar);}
     avatar.destX=row.x;avatar.destZ=row.z;avatar.destRot=row.rot;
-    avatar.root.visible=Boolean(row.alive);changeNumber(avatar,row.number);
+    avatar.root.visible=Boolean(row.alive)&&!(row.hidden&&row.team!==session.team);changeNumber(avatar,row.number);
   }
   for(const [id,avatar] of remoteAvatars)if(!seen.has(id)){scene.remove(avatar.root);remoteAvatars.delete(id);players.delete(id);}
 }
@@ -213,12 +269,12 @@ async function syncLoop(){
   if(syncing)return;
   syncing=true;
   try{
-    const state=await api('sync',{code:session.code,id:session.id,token:session.token,x:session.x,z:session.z,rot:session.rot});
+    const state=await api('sync',{code:session.code,id:session.id,token:session.token,x:session.x,z:session.z,rot:session.rot,hide:session.hide});
     updateHud(state);if(session)syncPlayers(state.players);
   }catch(err){showFeedback(err.message||'MẤT KẾT NỐI');}
   finally{syncing=false;if(session&&session.mode!=='bot'&&!matchEnded)setTimeout(syncLoop,300);}
 }
-function botNumber(){return 10+Math.floor(Math.random()*90);}
+function botNumber(){return 100+Math.floor(Math.random()*900);}
 function updateBotHud(time){
   if(!botMatch||!session)return;
   botMatch.lastHud=time;
@@ -229,17 +285,18 @@ function startBotGame(){
   const name=$('nameInput').value.trim()||'Người chơi';
   players.clear();for(const avatar of remoteAvatars.values())scene.remove(avatar.root);remoteAvatars.clear();
   if(localAvatar)scene.remove(localAvatar.root);
-  session={mode:'bot',code:'BOT',id:'you',team:'blue',x:0,z:17,rot:Math.PI,number:botNumber()};
+  session={mode:'bot',code:'BOT',id:'you',team:'blue',x:0,z:17,rot:Math.PI,number:botNumber(),hide:false};
+  resetTools();
   localAvatar=createAvatar('blue',name,session.number,true);
   localAvatar.root.position.set(session.x,0,session.z);
-  const player={id:session.id,name,team:'blue',x:session.x,z:session.z,rot:session.rot,number:session.number,alive:1,dead_at:0};
+  const player={id:session.id,name,team:'blue',x:session.x,z:session.z,rot:session.rot,number:session.number,alive:1,hidden:0,dead_at:0};
   players.set(player.id,player);
   const initial=[
     {team:'blue',x:-4,z:15},{team:'blue',x:4,z:15},
     {team:'red',x:-4,z:-13},{team:'red',x:0,z:-16},{team:'red',x:4,z:-13},
   ];
   const bots=initial.map((spot,index)=>{
-    const row={id:`bot-${index}`,name:`Máy ${spot.team==='blue'?'Xanh':'Đỏ'} ${spot.team==='blue'?index+1:index-1}`,team:spot.team,x:spot.x,z:spot.z,rot:spot.team==='blue'?Math.PI:0,number:botNumber(),alive:1,dead_at:0,cooldown:2+Math.random()*3,spawnX:spot.x,spawnZ:spot.z};
+    const row={id:`bot-${index}`,name:`Máy ${spot.team==='blue'?'Xanh':'Đỏ'} ${spot.team==='blue'?index+1:index-1}`,team:spot.team,x:spot.x,z:spot.z,rot:spot.team==='blue'?Math.PI:0,number:botNumber(),alive:1,hidden:0,dead_at:0,cooldown:2+Math.random()*3,spawnX:spot.x,spawnZ:spot.z};
     players.set(row.id,row);return row;
   });
   botMatch={blue:0,red:0,startedAt:performance.now(),lastHud:0,bots};
@@ -250,7 +307,7 @@ function startBotGame(){
 function advanceBots(dt,time){
   if(!botMatch||!session||matchEnded)return;
   const player=players.get(session.id);
-  player.x=session.x;player.z=session.z;player.rot=session.rot;
+  player.x=session.x;player.z=session.z;player.rot=session.rot;player.hidden=session.hide?1:0;
   if(!player.alive&&time-player.dead_at>=3500){
     player.alive=1;player.dead_at=0;player.number=botNumber();
     session.x=0;session.z=17;myAlive=true;$('respawn').hidden=true;
@@ -266,7 +323,7 @@ function advanceBots(dt,time){
       continue;
     }
     bot.cooldown-=dt;
-    const targets=[...players.values()].filter(other=>other.team!==bot.team&&other.alive);
+    const targets=[...players.values()].filter(other=>other.team!==bot.team&&other.alive&&!other.hidden);
     targets.sort((a,b)=>Math.hypot(a.x-bot.x,a.z-bot.z)-Math.hypot(b.x-bot.x,b.z-bot.z));
     const target=targets[0];if(!target)continue;
     const deltaX=target.x-bot.x,deltaZ=target.z-bot.z,distance=Math.hypot(deltaX,deltaZ);
@@ -295,7 +352,8 @@ async function enterRoom(action){
   $('createButton').disabled=true;$('joinButton').disabled=true;$('botButton').disabled=true;
   try{
     const data=await api(action,{name,code});
-    session={...data,mode:'online',rot:data.team==='blue'?Math.PI:0};
+    session={...data,mode:'online',rot:data.team==='blue'?Math.PI:0,hide:false};
+    resetTools();
     botMatch=null;
     players.clear();for(const avatar of remoteAvatars.values())scene.remove(avatar.root);remoteAvatars.clear();
     if(localAvatar)scene.remove(localAvatar.root);
@@ -311,7 +369,7 @@ async function enterRoom(action){
 }
 function nearestEnemy(number=null){
   if(!session)return null;
-  return [...players.values()].filter(p=>p.id!==session.id&&p.team!==session.team&&p.alive&&(number===null||p.number===number))
+  return [...players.values()].filter(p=>p.id!==session.id&&p.team!==session.team&&p.alive&&!p.hidden&&(number===null||p.number===number))
     .map(p=>({...p,distance:Math.hypot(p.x-session.x,p.z-session.z)})).sort((a,b)=>a.distance-b.distance)[0]||null;
 }
 async function attack(){
@@ -326,9 +384,9 @@ async function attack(){
     if(!bot?.alive||!botMatch)return;
     bot.alive=0;bot.dead_at=performance.now();botMatch.blue++;
     const avatar=remoteAvatars.get(bot.id);if(avatar)avatar.root.visible=false;
-    showFeedback('HẠ GỤC BOT! +1 CHO ĐỘI');updateBotHud(performance.now());return;
+    showFeedback('HẠ GỤC BOT! +1 CHO ĐỘI');setTypeOpen(false);updateBotHud(performance.now());return;
   }
-  try{await api('attack',{code:session.code,id:session.id,token:session.token,targetId:target.id,number});showFeedback('HẠ GỤC! +1 CHO ĐỘI');syncLoop();}
+  try{await api('attack',{code:session.code,id:session.id,token:session.token,targetId:target.id,number});showFeedback('HẠ GỤC! +1 CHO ĐỘI');setTypeOpen(false);syncLoop();}
   catch(err){showFeedback(err.message||'CHƯA HẠ ĐƯỢC ĐỐI THỦ');}
 }
 function finishMatch(room){
@@ -339,7 +397,7 @@ function finishMatch(room){
   $('menuDescription').textContent=`${myWin?'CHIẾN THẮNG! ':''}${winner} ${winner==='HÒA'?'': 'THẮNG'} · Tỉ số ${room.blue} - ${room.red}. ${wasBot?'Chơi lại với máy hoặc vào phòng bạn bè!':'Tạo phòng mới để chơi tiếp!'}`;
   $('menuForm').style.display='block';
   overlay.classList.remove('hidden');
-  session=null;botMatch=null;
+  resetTools();session=null;botMatch=null;
 }
 function updateJoystick(event){
   const rect=joystick.getBoundingClientRect();
@@ -350,14 +408,100 @@ function updateJoystick(event){
   joystickKnob.style.transform=`translate(calc(-50% + ${x}px),calc(-50% + ${y}px))`;
 }
 function resetJoystick(){pointerId=null;joyX=joyY=0;joystickKnob.style.transform='translate(-50%,-50%)';}
+function applyHideState(value){
+  if(!session)return;
+  session.hide=Boolean(value);
+  $('hideStatus').hidden=!session.hide;
+  $('hideButton').classList.toggle('active',session.hide);
+}
+function toggleHide(){
+  if(!session||!myAlive)return;
+  if(!insideHouse(session.x,session.z)){showFeedback('VÀO TRONG NHÀ ĐỂ ẨN NẤP!');return;}
+  applyHideState(!session.hide);
+  showFeedback(session.hide?'ĐÃ ẨN NẤP TRONG NHÀ':'ĐÃ RỜI CHỖ ẨN');
+}
+function setTypeOpen(open){
+  $('attackControl').hidden=!open;
+  $('typeTrigger').classList.toggle('active',open);
+}
+function toggleBinocular(){
+  if(!session||!myAlive)return;
+  binocularActive=!binocularActive;
+  $('binocularView').hidden=!binocularActive;
+  $('binocularButton').classList.toggle('active',binocularActive);
+  camera.fov=binocularActive?27:58;camera.updateProjectionMatrix();
+  showFeedback(binocularActive?'ĐANG DÙNG ỐNG NHÒM':'ĐÃ CẤT ỐNG NHÒM');
+}
+function showPhoto(index){
+  if(!photos.length){$('photoImage').removeAttribute('src');$('photoCaption').textContent='Chưa có ảnh nào. Hãy hướng máy ảnh về một nhân vật.';$('downloadPhoto').hidden=true;return;}
+  photoIndex=(index+photos.length)%photos.length;
+  const photo=photos[photoIndex];
+  $('photoImage').src=photo.src;
+  $('photoCaption').textContent=`${photo.name} · Số ${photo.number} · Ảnh ${photoIndex+1}/${photos.length}`;
+  $('downloadPhoto').href=photo.src;$('downloadPhoto').hidden=false;
+  $('downloadPhoto').download=`tran-dau-${photo.number}.png`;
+}
+function takePhoto(){
+  if(!session||!myAlive)return;
+  if(performance.now()-lastPhotoAt<1400){showFeedback('MÁY ẢNH ĐANG SẴN SÀNG LẠI');return;}
+  const candidates=[...players.values()].filter(p=>p.id!==session.id&&p.alive&&!(p.hidden&&p.team!==session.team))
+    .map(p=>{
+      const point=new THREE.Vector3(p.x,2.3,p.z).project(camera);
+      return {p,point,distance:Math.hypot(p.x-session.x,p.z-session.z)};
+    }).filter(item=>item.distance<=(binocularActive?26:16)&&item.point.z<1&&item.point.z>-1&&Math.abs(item.point.x)<.64&&Math.abs(item.point.y)<.56)
+    .sort((a,b)=>(Math.abs(a.point.x)+Math.abs(a.point.y)*.7+a.distance*.006)-(Math.abs(b.point.x)+Math.abs(b.point.y)*.7+b.distance*.006));
+  const target=candidates[0];
+  if(!target){showFeedback('HƯỚNG MÁY ẢNH VỀ KHUÔN MẶT!');return;}
+  renderer.render(scene,camera);
+  const source=renderer.domElement;
+  const px=(target.point.x*.5+.5)*source.width,py=(-target.point.y*.5+.5)*source.height;
+  const headTop=new THREE.Vector3(target.p.x,2.78,target.p.z).project(camera);
+  const headBottom=new THREE.Vector3(target.p.x,1.83,target.p.z).project(camera);
+  const headPixels=Math.abs(headTop.y-headBottom.y)*source.height/2;
+  const size=Math.max(55,Math.min(190,headPixels*1.85));
+  const photoCanvas=document.createElement('canvas');photoCanvas.width=320;photoCanvas.height=320;
+  const context=photoCanvas.getContext('2d');
+  context.drawImage(source,px-size/2,py-size*.44,size,size,0,0,320,320);
+  context.fillStyle='#10233acc';context.fillRect(0,276,320,44);
+  context.fillStyle='#fff';context.font='bold 23px Arial';context.fillText(`${target.p.name}  #${target.p.number}`,14,305,292);
+  const src=photoCanvas.toDataURL('image/png');
+  photos.push({src,name:target.p.name,number:target.p.number});
+  if(photos.length>12)photos.shift();
+  lastPhotoAt=performance.now();$('photoCount').textContent=`ẢNH ${photos.length}`;
+  showPhoto(photos.length-1);$('photoPanel').hidden=false;
+  if(session.mode==='bot')paused=true;
+  showFeedback('ĐÃ CHỤP KHUÔN MẶT!');
+}
+function resetTools(){
+  binocularActive=false;sprintActive=false;paused=false;
+  $('binocularView').hidden=true;$('binocularButton').classList.remove('active');
+  $('photoPanel').hidden=true;$('pausePanel').hidden=true;
+  setTypeOpen(false);applyHideState(false);
+  if(camera){camera.fov=58;camera.updateProjectionMatrix();}
+}
 joystick.addEventListener('pointerdown',event=>{if(!session)return;pointerId=event.pointerId;joystick.setPointerCapture(pointerId);updateJoystick(event);});
 joystick.addEventListener('pointermove',event=>{if(event.pointerId===pointerId)updateJoystick(event);});
 joystick.addEventListener('pointerup',event=>{if(event.pointerId===pointerId)resetJoystick();});
 joystick.addEventListener('pointercancel',resetJoystick);
-document.querySelectorAll('[data-digit]').forEach(button=>button.addEventListener('click',()=>{if(!session)return;if(typed.length<2)setTyped(typed+button.dataset.digit);}));
+document.querySelectorAll('[data-digit]').forEach(button=>button.addEventListener('click',()=>{if(!session)return;if(typed.length<3)setTyped(typed+button.dataset.digit);}));
 $('keyDelete').addEventListener('click',()=>setTyped(typed.slice(0,-1)));
 $('clearButton').addEventListener('click',()=>setTyped(typed.slice(0,-1)));
 $('attackButton').addEventListener('click',attack);
+$('typeTrigger').addEventListener('click',()=>setTypeOpen($('attackControl').hidden));
+$('closeTypeButton').addEventListener('click',()=>setTypeOpen(false));
+$('cameraButton').addEventListener('click',takePhoto);
+$('binocularButton').addEventListener('click',toggleBinocular);
+$('hideButton').addEventListener('click',toggleHide);
+$('albumButton').addEventListener('click',()=>{if(!photos.length){showFeedback('CHƯA CÓ ẢNH · DÙNG MÁY ẢNH');return;}showPhoto(photos.length-1);$('photoPanel').hidden=false;if(session?.mode==='bot')paused=true;});
+$('photoClose').addEventListener('click',()=>{$('photoPanel').hidden=true;paused=false;});
+$('photoPrev').addEventListener('click',()=>showPhoto(photoIndex-1));
+$('photoNext').addEventListener('click',()=>showPhoto(photoIndex+1));
+$('menuButton').addEventListener('click',()=>{if(!session)return;$('pausePanel').hidden=false;if(session.mode==='bot')paused=true;});
+$('resumeButton').addEventListener('click',()=>{$('pausePanel').hidden=true;paused=false;});
+$('leaveButton').addEventListener('click',()=>{resetTools();session=null;botMatch=null;players.clear();overlay.classList.remove('hidden');$('menuDescription').textContent='Nhìn trán, nhập số, hạ đối thủ. Chọn chế độ để vào trận!';});
+$('jumpButton').addEventListener('click',()=>{if(session&&myAlive&&!session.hide)jumpStarted=performance.now();});
+$('sprintButton').addEventListener('pointerdown',()=>{sprintActive=true;});
+for(const eventName of ['pointerup','pointercancel','pointerleave'])$('sprintButton').addEventListener(eventName,()=>{sprintActive=false;});
 $('createButton').addEventListener('click',()=>enterRoom('create'));
 $('botButton').addEventListener('click',startBotGame);
 $('joinButton').addEventListener('click',()=>enterRoom('join'));
@@ -366,21 +510,29 @@ $('roomCodeButton').addEventListener('click',async()=>{if(!session)return;if(ses
 document.addEventListener('keydown',event=>{
   if(document.activeElement?.tagName==='INPUT')return;
   if(['w','a','s','d','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();keys.add(event.key.toLowerCase());}
-  else if(event.key>='0'&&event.key<='9'){if(typed.length<2)setTyped(typed+event.key);}
+  else if(event.key>='0'&&event.key<='9'){if(typed.length<3)setTyped(typed+event.key);}
   else if(event.key==='Backspace'){event.preventDefault();setTyped(typed.slice(0,-1));}
   else if(event.key==='Enter'){event.preventDefault();attack();}
+  else if(event.key.toLowerCase()==='c')takePhoto();
+  else if(event.key.toLowerCase()==='b')toggleBinocular();
+  else if(event.key.toLowerCase()==='h')toggleHide();
+  else if(event.key===' '){event.preventDefault();if(session&&myAlive&&!session.hide)jumpStarted=performance.now();}
+  else if(event.key==='Shift')sprintActive=true;
+  else if(event.key==='Escape'){setTypeOpen(false);$('photoPanel').hidden=true;$('pausePanel').hidden=true;paused=false;}
 });
-document.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
+document.addEventListener('keyup',event=>{keys.delete(event.key.toLowerCase());if(event.key==='Shift')sprintActive=false;});
 addEventListener('blur',()=>{keys.clear();resetJoystick();});
 
 function drawMinimap(){
   const c=mapCtx;c.clearRect(0,0,112,112);
-  c.fillStyle='#689d6b';c.fillRect(5,5,102,102);
-  c.fillStyle='#b4b58d';c.fillRect(53,5,7,102);c.fillRect(5,53,102,7);
+  c.fillStyle='#75b565';c.fillRect(5,5,102,102);
+  c.fillStyle='#c8b99d';c.fillRect(52,5,9,102);c.fillRect(5,52,102,9);
+  c.fillStyle='#58aade';c.fillRect(73,19,9,65);
+  c.fillStyle='#b5875f';for(const h of houses)c.fillRect(56+h.x*2.1-5,56+h.z*2.1-5,10,10);
   c.strokeStyle='#dcebc9';c.lineWidth=2;c.strokeRect(5,5,102,102);
   for(const o of obstacles){c.fillStyle='#315f46';c.fillRect(56+o.x*2.1-2,56+o.z*2.1-2,4,4);}
   for(const p of players.values()){
-    if(!p.alive)continue;
+    if(!p.alive||(p.hidden&&p.team!==session?.team))continue;
     c.beginPath();c.arc(56+p.x*2.1,56+p.z*2.1,p.id===session?.id?5:3.6,0,Math.PI*2);
     c.fillStyle=p.id===session?.id?'#ffeb74':p.team==='blue'?'#59c7ff':'#ff8780';c.fill();
     c.strokeStyle='#17304d';c.lineWidth=1;c.stroke();
@@ -396,27 +548,38 @@ function drawTarget(){
 }
 function frame(time){
   const dt=Math.min((time-lastFrame)/1000,.05);lastFrame=time;
-  if(session?.mode==='bot')advanceBots(dt,time);
+  if(windmillRotor)windmillRotor.rotation.z+=dt*.38;
+  if(session?.mode==='bot'){
+    if(paused&&botMatch){botMatch.startedAt+=dt*1000;if(time-botMatch.lastHud>200)updateBotHud(time);}
+    else advanceBots(dt,time);
+  }
   if(session&&localAvatar){
+    const forward=session.team==='red'?1:-1;
     let dx=joyX+(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
-    let dz=joyY+(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0);
+    let dz=(joyY+(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0))*(forward===1?-1:1);
     const len=Math.hypot(dx,dz);if(len>1){dx/=len;dz/=len;}
-    if(myAlive&&len>.05&&!matchEnded){
-      const step=6.4*dt;
+    if(myAlive&&len>.05&&!matchEnded&&!paused){
+      const step=(sprintActive||keys.has('shift')?9.1:6.4)*dt;
       if(canMove(session.x+dx*step,session.z))session.x+=dx*step;
       if(canMove(session.x,session.z+dz*step))session.z+=dz*step;
       session.rot=Math.atan2(dx,dz);
       localAvatar.walk+=dt*11;
       if(!hintDismissed){hintDismissed=true;$('centerHint').classList.add('hidden');}
     }else localAvatar.walk=0;
-    localAvatar.root.position.set(session.x,0,session.z);
+    if(session.hide&&!insideHouse(session.x,session.z))applyHideState(false);
+    $('hideButton').classList.toggle('available',insideHouse(session.x,session.z));
+    const jumpProgress=(time-jumpStarted)/650;
+    const jumpY=jumpProgress>=0&&jumpProgress<=1?Math.sin(jumpProgress*Math.PI)*.82:0;
+    localAvatar.root.position.set(session.x,jumpY,session.z);
+    localAvatar.root.visible=myAlive&&!binocularActive;
     localAvatar.body.rotation.y=session.rot;
     const swing=Math.sin(localAvatar.walk)*.48;
     localAvatar.leftLeg.rotation.x=swing;localAvatar.rightLeg.rotation.x=-swing;
     localAvatar.leftArm.rotation.x=-swing;localAvatar.rightArm.rotation.x=swing;
-    const desired=new THREE.Vector3(session.x,7.4,session.z+9.7);
+    const desired=binocularActive?new THREE.Vector3(session.x,3.1,session.z-forward*1.35):new THREE.Vector3(session.x,6.5,session.z-forward*9.7);
     camera.position.lerp(desired,Math.min(1,dt*5));
-    camera.lookAt(session.x,1.65,session.z-3.1);
+    camera.lookAt(session.x,1.65,session.z+forward*(binocularActive?13:6.5));
+    for(const house of houses){const nearby=Math.abs(session.x-house.x)<2.35&&Math.abs(session.z-house.z)<2.1;for(const roof of house.roofs)roof.material.opacity=nearby?0.16:1;}
     const remaining=Math.max(0,serverRemaining-(Date.now()-lastSync));
     const seconds=Math.ceil(remaining/1000);$('matchClock').textContent=`${String(Math.floor(seconds/60)).padStart(2,'0')}:${String(seconds%60).padStart(2,'0')}`;
   }

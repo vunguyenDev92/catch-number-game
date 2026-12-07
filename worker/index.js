@@ -4,11 +4,13 @@ const error = (message, status = 400) => json({ error: message }, status);
 const now = () => Date.now();
 const codeChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => codeChars[n % codeChars.length]).join('');
-const randomNumber = () => 10 + Math.floor(Math.random() * 90);
+const randomNumber = () => 100 + Math.floor(Math.random() * 900);
 const cleanName = value => String(value || 'Người chơi').trim().slice(0, 18).replace(/[<>]/g, '') || 'Người chơi';
 const clamp = (n, min, max) => Math.max(min, Math.min(max, Number(n) || 0));
 const roomQuery = 'SELECT code, blue_score, red_score, started_at, created_at FROM rooms WHERE code = ?';
-const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, dead_at, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
+const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, hidden, dead_at, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
+const houses = [{x:-16,z:16},{x:16,z:16},{x:-16,z:-16},{x:16,z:-16}];
+const insideHouse = (x,z) => houses.some(h => Math.abs(x-h.x)<2.15 && Math.abs(z-h.z)<1.9);
 
 async function createRoom(db, body) {
   let code;
@@ -52,7 +54,7 @@ async function sync(db, body) {
   const me = await authenticated(db, body);
   if (!me) return error('Phiên chơi không hợp lệ.', 401);
   const t = now();
-  let x = me.x, z = me.z, rot = me.rot, alive = me.alive, deadAt = me.dead_at, number = me.number;
+  let x = me.x, z = me.z, rot = me.rot, alive = me.alive, deadAt = me.dead_at, number = me.number, hidden = 0;
   if (!alive && t - deadAt >= 3500) {
     alive = 1; deadAt = 0; number = randomNumber();
     x = Math.random() * 8 - 4; z = me.team === 'blue' ? 18 : -18;
@@ -61,18 +63,20 @@ async function sync(db, body) {
     const maxStep = Math.max(2.5, Math.min(6, (t - me.last_seen) * .012));
     if (Math.hypot(nx - me.x, nz - me.z) <= maxStep) { x = nx; z = nz; }
     rot = clamp(body.rot, -6.29, 6.29);
+    hidden = body.hide && insideHouse(x,z) ? 1 : 0;
   }
-  await db.prepare('UPDATE players SET x = ?, z = ?, rot = ?, alive = ?, dead_at = ?, number = ?, last_seen = ? WHERE id = ?').bind(x, z, rot, alive, deadAt, number, t, me.id).run();
+  await db.prepare('UPDATE players SET x = ?, z = ?, rot = ?, alive = ?, hidden = ?, dead_at = ?, number = ?, last_seen = ? WHERE id = ?').bind(x, z, rot, alive, hidden, deadAt, number, t, me.id).run();
   const room = await db.prepare(roomQuery).bind(me.room_code).first();
-  const list = await db.prepare('SELECT id, name, team, x, z, rot, number, alive, dead_at FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
+  const list = await db.prepare('SELECT id, name, team, x, z, rot, number, alive, hidden, dead_at FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
   return json({ room: { code: room.code, blue: room.blue_score, red: room.red_score, startedAt: room.started_at, remaining: room.started_at ? Math.max(0, 180000 - (t - room.started_at)) : 180000 }, players: list.results || [], serverTime: t });
 }
 
 async function attack(db, body) {
   const me = await authenticated(db, body);
   if (!me || !me.alive) return error('Bạn chưa thể tấn công.', 401);
-  const target = await db.prepare('SELECT id, team, x, z, number, alive, last_seen FROM players WHERE id = ? AND room_code = ?').bind(String(body.targetId || ''), me.room_code).first();
+  const target = await db.prepare('SELECT id, team, x, z, number, alive, hidden, last_seen FROM players WHERE id = ? AND room_code = ?').bind(String(body.targetId || ''), me.room_code).first();
   if (!target || target.team === me.team || !target.alive || now() - target.last_seen > 12000) return error('Đối thủ không còn ở đây.');
+  if (target.hidden) return error('Đối thủ đang ẩn nấp.');
   if (Math.hypot(me.x - target.x, me.z - target.z) > 8) return error('Đối thủ ở quá xa.');
   if (Number(body.number) !== target.number) return error('Sai số trên trán.');
   const room = await db.prepare(roomQuery).bind(me.room_code).first();

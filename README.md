@@ -2,6 +2,8 @@
 
 **Trán Đấu 3D** là game đấu đội trên điện thoại. Di chuyển bằng joystick, tìm đối thủ và nhập số trên trán họ để ghi điểm. Có chế độ chơi với máy và phòng chơi trực tuyến bằng mã 6 ký tự.
 
+Bản đồ voxel có lâu đài, cối xay gió, sông và nhà có thể đi vào. Thanh công cụ gồm máy ảnh chụp khuôn mặt nhân vật (xem/lưu trong album), ống nhòm phóng xa và nút ẩn nấp chỉ hoạt động khi ở trong nhà. Khi ẩn nấp, đối thủ không thấy bạn trên bản đồ nhỏ và không thể hạ bạn bằng cách nhập số. Ảnh chụp được giữ trong phiên trình duyệt hiện tại.
+
 ## Triển khai trên Vercel
 
 `vercel.json` phục vụ giao diện từ thư mục `web/`. Các yêu cầu `/api/*` được chuyển tiếp đến máy chủ phòng chơi hiện tại trên Sites, nên chế độ trực tuyến cần máy chủ đó tiếp tục hoạt động.
