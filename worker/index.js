@@ -110,6 +110,6 @@ export default {
     const asset = ASSETS[path === '/' ? '/index.html' : path];
     if (!asset) return new Response('Not found', { status: 404 });
     asset.blob ||= new Blob(asset.body.map(part => Uint8Array.from(atob(part), c => c.charCodeAt(0))));
-    return new Response(asset.blob, { headers: { 'content-type': asset.type, 'cache-control': path === '/' ? 'no-cache' : 'public, max-age=3600' } });
+    return new Response(asset.blob, { headers: { 'content-type': asset.type, 'cache-control': ['/', '/index.html', '/game.js', '/style.css'].includes(path) ? 'no-cache' : 'public, max-age=3600' } });
   },
 };
