@@ -10,7 +10,20 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, Number(n) || 0));
 const roomQuery = 'SELECT code, blue_score, red_score, started_at, created_at FROM rooms WHERE code = ?';
 const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, hidden, dead_at, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
 const houses = [{x:-16,z:16},{x:16,z:16},{x:-16,z:-16},{x:16,z:-16}];
+const spawnPads = {
+  blue: [{x:-8,z:18},{x:-21,z:19.5},{x:21,z:19.5},{x:-21,z:12},{x:21,z:12},{x:8,z:18}],
+  red: [{x:-21,z:-19.5},{x:21,z:-19.5},{x:-10,z:-11},{x:21,z:-12},{x:-8,z:-15.5},{x:0,z:-18}],
+};
 const insideHouse = (x,z) => houses.some(h => Math.abs(x-h.x)<2.15 && Math.abs(z-h.z)<1.9);
+function chooseSpawn(team, players) {
+  return spawnPads[team].map((pad,index) => {
+    const mateDistances=players.filter(p=>p.team===team).map(p=>Math.hypot(pad.x-p.x,pad.z-p.z));
+    const enemyDistances=players.filter(p=>p.team!==team).map(p=>Math.hypot(pad.x-p.x,pad.z-p.z));
+    const closestMate=mateDistances.length?Math.min(...mateDistances):30;
+    const closestEnemy=enemyDistances.length?Math.min(...enemyDistances):30;
+    return {pad,score:Math.min(closestMate,24)*2+Math.min(closestEnemy,24)*.4-index*.01};
+  }).sort((a,b)=>b.score-a.score)[0].pad;
+}
 
 async function createRoom(db, body) {
   let code;
@@ -30,13 +43,13 @@ async function joinRoom(db, body) {
   const room = await db.prepare(roomQuery).bind(code).first();
   if (!room) return error('Không tìm thấy phòng.');
   if (room.started_at && now() - room.started_at > 180000) return error('Trận đấu đã kết thúc. Hãy tạo phòng mới.');
-  const count = await db.prepare("SELECT team, COUNT(*) AS count FROM players WHERE room_code = ? AND last_seen > ? GROUP BY team").bind(code, now() - 15000).all();
-  const teams = Object.fromEntries((count.results || []).map(row => [row.team, row.count]));
+  const active = await db.prepare('SELECT team, x, z FROM players WHERE room_code = ? AND last_seen > ?').bind(code, now() - 15000).all();
+  const currentPlayers = active.results || [];
+  const teams = {blue:currentPlayers.filter(p=>p.team==='blue').length,red:currentPlayers.filter(p=>p.team==='red').length};
   if ((teams.blue || 0) + (teams.red || 0) >= 12) return error('Phòng đã đủ 12 người.');
   const team = (teams.blue || 0) <= (teams.red || 0) ? 'blue' : 'red';
   const id = crypto.randomUUID(), token = crypto.randomUUID();
-  const x = team === 'blue' ? -4 + Math.random() * 8 : -4 + Math.random() * 8;
-  const z = team === 'blue' ? 18 : -18;
+  const {x,z} = chooseSpawn(team,currentPlayers);
   const number = randomNumber();
   const t = now();
   await db.prepare('INSERT INTO players (id, room_code, token, name, team, x, z, rot, number, alive, dead_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)').bind(id, code, token, cleanName(body.name), team, x, z, team === 'blue' ? Math.PI : 0, number, t).run();
@@ -57,7 +70,8 @@ async function sync(db, body) {
   let x = me.x, z = me.z, rot = me.rot, alive = me.alive, deadAt = me.dead_at, number = me.number, hidden = 0;
   if (!alive && t - deadAt >= 3500) {
     alive = 1; deadAt = 0; number = randomNumber();
-    x = Math.random() * 8 - 4; z = me.team === 'blue' ? 18 : -18;
+    const active = await db.prepare('SELECT team, x, z FROM players WHERE room_code = ? AND id != ? AND alive = 1 AND last_seen > ?').bind(me.room_code, me.id, t - 12000).all();
+    ({x,z} = chooseSpawn(me.team, active.results || []));
   } else if (alive) {
     const nx = clamp(body.x, -23.5, 23.5), nz = clamp(body.z, -23.5, 23.5);
     const maxStep = Math.max(2.5, Math.min(6, (t - me.last_seen) * .012));

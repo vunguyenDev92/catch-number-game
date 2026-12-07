@@ -26,6 +26,11 @@ let photoIndex = 0;
 const keys = new Set();
 const obstacles = [];
 const solidRects = [], houses = [];
+// Keep these pads aligned with the server's room spawn pads.
+const spawnPads = {
+  blue: [{x:-8,z:18},{x:-21,z:19.5},{x:21,z:19.5},{x:-21,z:12},{x:21,z:12},{x:8,z:18}],
+  red: [{x:-21,z:-19.5},{x:21,z:-19.5},{x:-10,z:-11},{x:21,z:-12},{x:-8,z:-15.5},{x:0,z:-18}],
+};
 let lastMapDraw = 0, lastTargetDraw = 0;
 
 function mat(color, extra = {}) { return new THREE.MeshLambertMaterial({ color, ...extra }); }
@@ -93,7 +98,7 @@ function makeTextTexture(text, foreground='#253755', background='#fff6d9', width
 }
 function makeLabel(text, color) {
   const texture=makeTextTexture(text,'#ffffff',color,256,62);
-  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false}));
+  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:true}));
   sprite.scale.set(2.15,.53,1); sprite.position.y=3.65;
   return sprite;
 }
@@ -138,7 +143,7 @@ function createAvatar(team, name, number, isLocal=false) {
   box(.35,.82,.38,materials.pants,0,-.4,0,rightLeg);
   box(.39,.19,.52,materials.white,0,-.79,.05,rightLeg);
   const badgeTexture=makeTextTexture(String(number));
-  const badge=new THREE.Sprite(new THREE.SpriteMaterial({map:badgeTexture,transparent:true,depthTest:false}));
+  const badge=new THREE.Sprite(new THREE.SpriteMaterial({map:badgeTexture,transparent:true,depthTest:true}));
   badge.scale.set(1.16,.47,1);badge.position.y=3.1;root.add(badge);
   const nameLabel=makeLabel(name,team==='blue'?'#2b90ca':'#d75e5a');root.add(nameLabel);
   const ring=new THREE.Mesh(new THREE.RingGeometry(.64,.79,24),new THREE.MeshBasicMaterial({color:team==='blue'?0x7de7ff:0xff9b91,transparent:true,opacity:.82,side:THREE.DoubleSide}));
@@ -346,6 +351,12 @@ function buildWorld() {
   sceneHost.appendChild(renderer.domElement);
   addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
 }
+function snapCamera(){
+  if(!session||!camera)return;
+  const forward=session.team==='red'?1:-1;
+  camera.position.set(session.x,5.3,session.z-forward*7.4);
+  camera.lookAt(session.x,1.65,session.z+forward*6.5);
+}
 function canMove(x,z){return Math.abs(x)<23.1&&Math.abs(z)<23.1&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.42)&&!solidRects.some(r=>Math.abs(x-r.x)<r.hx+.38&&Math.abs(z-r.z)<r.hz+.38);}
 function setTyped(value){typed=value.slice(0,3);answerText.textContent=typed||'NHẬP SỐ';answerText.parentElement.classList.toggle('empty',!typed);}
 function showFeedback(text){feedbackEl.textContent=text;feedbackEl.classList.remove('show');void feedbackEl.offsetWidth;feedbackEl.classList.add('show');}
@@ -360,7 +371,7 @@ function updateHud(state){
   $('playerTypeLabel').textContent=session.mode==='bot'?'NHÂN VẬT':'NGƯỜI CHƠI';
   $('matchStatus').textContent=session.mode==='bot'?'CHƠI VỚI MÁY':!state.room.startedAt?'CHỜ ĐỐI THỦ':active<2?'ĐỐI THỦ RỜI PHÒNG':'ĐANG THI ĐẤU';
   if(!state.room.startedAt){$('centerHint').textContent=`MỜI BẠN BÈ: ${session.code}`;$('centerHint').classList.remove('hidden');}
-  else if(!hintDismissed){$('centerHint').textContent=session.mode==='bot'?'TÌM BOT PHE ĐỎ TRÊN BẢN ĐỒ':'TÌM PHE ĐỐI THỦ TRÊN BẢN ĐỒ';}
+  else if(!hintDismissed){$('centerHint').textContent=session.mode==='bot'?'RỜI ĐIỂM XUẤT PHÁT · TÌM PHE ĐỎ':'RỜI ĐIỂM XUẤT PHÁT · TÌM ĐỐI THỦ';}
   if(state.room.blue>=10||state.room.red>=10||state.room.remaining<=0)finishMatch(state.room);
 }
 function syncPlayers(rows){
@@ -371,10 +382,10 @@ function syncPlayers(rows){
       if(!localAvatar)continue;
       if(myAlive!==Boolean(row.alive)){
         myAlive=Boolean(row.alive);$('respawn').hidden=myAlive;
-        if(myAlive){session.x=row.x;session.z=row.z;showFeedback('ĐÃ HỒI SINH!');}
+        if(myAlive){session.x=row.x;session.z=row.z;snapCamera();showFeedback('ĐÃ HỒI SINH!');}
         else showFeedback('BẠN BỊ HẠ GỤC!');
       }
-      if(Math.hypot(session.x-row.x,session.z-row.z)>3){session.x=row.x;session.z=row.z;}
+      if(Math.hypot(session.x-row.x,session.z-row.z)>3){session.x=row.x;session.z=row.z;snapCamera();}
       session.number=row.number;
       if(session.mode==='online'&&session.hide!==Boolean(row.hidden))applyHideState(Boolean(row.hidden));
       localAvatar.root.visible=Boolean(row.alive);
@@ -409,21 +420,22 @@ function startBotGame(){
   const name=$('nameInput').value.trim()||'Người chơi';
   players.clear();for(const avatar of remoteAvatars.values())scene.remove(avatar.root);remoteAvatars.clear();
   if(localAvatar)scene.remove(localAvatar.root);
-  session={mode:'bot',code:'BOT',id:'you',team:'blue',x:0,z:17,rot:Math.PI,number:botNumber(),hide:false};
+  session={mode:'bot',code:'BOT',id:'you',team:'blue',...spawnPads.blue[0],rot:Math.PI,number:botNumber(),hide:false};
   resetTools();
   localAvatar=createAvatar('blue',name,session.number,true);
   localAvatar.root.position.set(session.x,0,session.z);
+  snapCamera();
   const player={id:session.id,name,team:'blue',x:session.x,z:session.z,rot:session.rot,number:session.number,alive:1,hidden:0,dead_at:0};
   players.set(player.id,player);
   const initial=[
-    {team:'blue',x:-4,z:15},{team:'blue',x:4,z:15},
-    {team:'red',x:-4,z:-13},{team:'red',x:0,z:-16},{team:'red',x:4,z:-13},
+    {team:'blue',...spawnPads.blue[1]},{team:'blue',...spawnPads.blue[2]},
+    {team:'red',...spawnPads.red[0]},{team:'red',...spawnPads.red[1]},{team:'red',...spawnPads.red[2]},
   ];
   const bots=initial.map((spot,index)=>{
     const row={id:`bot-${index}`,name:`Máy ${spot.team==='blue'?'Xanh':'Đỏ'} ${spot.team==='blue'?index+1:index-1}`,team:spot.team,x:spot.x,z:spot.z,rot:spot.team==='blue'?Math.PI:0,number:botNumber(),alive:1,hidden:0,dead_at:0,cooldown:2+Math.random()*3,spawnX:spot.x,spawnZ:spot.z};
     players.set(row.id,row);return row;
   });
-  botMatch={blue:0,red:0,startedAt:performance.now(),lastHud:0,bots};
+  botMatch={blue:0,red:0,startedAt:performance.now(),scoutUntil:performance.now()+4000,lastHud:0,bots};
   $('myTeam').textContent='BẠN: PHE XANH';$('myTeam').className='my-team blue';
   overlay.classList.add('hidden');matchEnded=false;myAlive=true;hintDismissed=false;$('respawn').hidden=true;
   setTyped('');syncPlayers([...players.values()]);updateBotHud(performance.now());
@@ -434,7 +446,7 @@ function advanceBots(dt,time){
   player.x=session.x;player.z=session.z;player.rot=session.rot;player.hidden=session.hide?1:0;
   if(!player.alive&&time-player.dead_at>=3500){
     player.alive=1;player.dead_at=0;player.number=botNumber();
-    session.x=0;session.z=17;myAlive=true;$('respawn').hidden=true;
+    session.x=spawnPads.blue[0].x;session.z=spawnPads.blue[0].z;snapCamera();myAlive=true;$('respawn').hidden=true;
     localAvatar.root.visible=true;changeNumber(localAvatar,player.number);showFeedback('ĐÃ HỒI SINH!');
   }
   for(const bot of botMatch.bots){
@@ -447,6 +459,7 @@ function advanceBots(dt,time){
       continue;
     }
     bot.cooldown-=dt;
+    if(time<botMatch.scoutUntil)continue;
     const targets=[...players.values()].filter(other=>other.team!==bot.team&&other.alive&&!other.hidden);
     targets.sort((a,b)=>Math.hypot(a.x-bot.x,a.z-bot.z)-Math.hypot(b.x-bot.x,b.z-bot.z));
     const target=targets[0];if(!target)continue;
@@ -483,6 +496,7 @@ async function enterRoom(action){
     if(localAvatar)scene.remove(localAvatar.root);
     localAvatar=createAvatar(data.team,name,data.number,true);
     localAvatar.root.position.set(data.x,0,data.z);
+    snapCamera();
     $('myTeam').textContent=data.team==='blue'?'BẠN: PHE XANH':'BẠN: PHE ĐỎ';
     $('myTeam').className=`my-team ${data.team}`;
     $('roomCode').textContent=data.code;
@@ -664,8 +678,20 @@ function drawMinimap(){
 }
 function drawTarget(){
   if(!session||matchEnded){targetCard.classList.remove('ready');return;}
-  const enemy=nearestEnemy();
-  if(!enemy){targetName.textContent='CHƯA CÓ';targetDistance.textContent='Tìm người chơi phe đối thủ';targetCard.classList.remove('ready');return;}
+  const enemy=[...players.values()].filter(p=>p.id!==session.id&&p.team!==session.team&&p.alive&&!p.hidden)
+    .map(p=>({...p,distance:Math.hypot(p.x-session.x,p.z-session.z)}))
+    .filter(p=>{
+      if(p.distance>12)return false;
+      const point=new THREE.Vector3(p.x,2.25,p.z).project(camera);
+      if(point.z<=-1||point.z>=1||Math.abs(point.x)>.88||Math.abs(point.y)>.9)return false;
+      const steps=Math.ceil(p.distance/.55);
+      for(let i=2;i<steps-1;i++){
+        const t=i/steps,x=session.x+(p.x-session.x)*t,z=session.z+(p.z-session.z)*t;
+        if(solidRects.some(r=>Math.abs(x-r.x)<r.hx&&Math.abs(z-r.z)<r.hz)||obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r*.68))return false;
+      }
+      return true;
+    }).sort((a,b)=>a.distance-b.distance)[0];
+  if(!enemy){targetName.textContent='CHƯA PHÁT HIỆN';targetDistance.textContent='Đi tìm và nhìn về phía đối thủ';targetCard.classList.remove('ready');return;}
   targetName.textContent=`${enemy.name} · #${enemy.number}`;
   targetDistance.textContent=enemy.distance<=8?`${enemy.distance.toFixed(1)}m · TRONG TẦM`:`${enemy.distance.toFixed(1)}m · ĐẾN GẦN HƠN`;
   targetCard.classList.toggle('ready',enemy.distance<=8);
