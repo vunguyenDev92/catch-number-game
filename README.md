@@ -7,6 +7,8 @@ Nhân vật khác chỉ hiện trong tầm quan sát 18 m; ống nhòm mở rộ
 
 Bản đồ voxel có lâu đài, cối xay gió, sông và nhà có thể đi vào. Thanh công cụ gồm máy ảnh chụp khuôn mặt nhân vật (xem/lưu trong album), ống nhòm phóng xa và nút ẩn nấp chỉ hoạt động khi ở trong nhà. Khi ẩn nấp, đối thủ không thấy bạn trên bản đồ nhỏ và không thể hạ bạn bằng cách nhập số. Ảnh chụp được giữ trong phiên trình duyệt hiện tại.
 
+Bản đồ hiện rộng 96 × 96 đơn vị, có 8 ngôi nhà, 4 tháp canh, 4 khu đổ nát, 4 quầy chợ, cổng đá, đá lớn, nhiều cây và 3 cây cầu qua sông. Một trận kéo dài 5 phút hoặc đến khi một phe đạt 20 điểm để đủ thời gian khám phá và tìm đối thủ.
+
 ## Triển khai trên Vercel
 
 `vercel.json` phục vụ giao diện từ thư mục `web/`. Các yêu cầu `/api/*` được chuyển tiếp đến máy chủ phòng chơi hiện tại trên Sites, nên chế độ trực tuyến cần máy chủ đó tiếp tục hoạt động.
