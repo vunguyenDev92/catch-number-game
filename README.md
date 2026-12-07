@@ -11,4 +11,4 @@ Bản đồ hiện rộng 96 × 96 đơn vị, có 8 ngôi nhà, 4 tháp canh, 4
 
 ## Triển khai trên Vercel
 
-`vercel.json` phục vụ giao diện từ thư mục `web/`. Các yêu cầu `/api/*` được chuyển tiếp đến máy chủ phòng chơi hiện tại trên Sites, nên chế độ trực tuyến cần máy chủ đó tiếp tục hoạt động.
+`vercel.json` phục vụ giao diện từ thư mục `web/`. Vercel Function trong `api/[...path].js` chuyển tiếp các yêu cầu phòng chơi đến máy chủ hiện tại trên Sites, nên chế độ trực tuyến cần máy chủ đó tiếp tục hoạt động.

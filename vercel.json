@@ -1,11 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "outputDirectory": "web",
-  "rewrites": [
-    {
-      "source": "/api/:path*",
-      "destination": "https://catch-number-arena-vuchinsu.trantran972.chatgpt.site/api/:path*"
-    }
-  ]
+  "outputDirectory": "web"
 }
