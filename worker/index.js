@@ -19,6 +19,7 @@ const capturesToWin = 3;
 const flagBases = { blue: { x: -10, z: 39 }, red: { x: 10, z: -39 } };
 const roomQuery = 'SELECT code, mode, blue_score, red_score, started_at, created_at, blue_flag_carrier, red_flag_carrier, blue_flag_x, blue_flag_z, red_flag_x, red_flag_z, blue_flag_dropped_at, red_flag_dropped_at FROM rooms WHERE code = ?';
 const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, killer_id, killer_name, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
+const respawnDuration = 5000;
 const houses = [{x:-16,z:16},{x:16,z:16},{x:-16,z:-16},{x:16,z:-16},{x:-30,z:31},{x:30,z:31},{x:-30,z:-31},{x:30,z:-31}];
 const spawnPads = {
   blue: [{x:0,z:37},{x:-36,z:35},{x:36,z:35},{x:-20,z:15},{x:20,z:15},{x:0,z:10}],
@@ -129,7 +130,7 @@ async function sync(db, body) {
   if (!me) return error('Phiên chơi không hợp lệ.', 401);
   const t = now();
   let x = me.x, z = me.z, rot = me.rot, alive = me.alive, deadAt = me.dead_at, number = me.number, hidden = 0, respawned = false;
-  if (!alive && t - deadAt >= 3500) {
+  if (!alive && t - deadAt >= respawnDuration) {
     alive = 1; deadAt = 0; respawned = true;
     const active = await db.prepare('SELECT team, x, z, number FROM players WHERE room_code = ? AND id != ? AND alive = 1 AND last_seen > ?').bind(me.room_code, me.id, t - 12000).all();
     number = uniqueNumber(active.results || []);

@@ -21,7 +21,7 @@ let typed = '', joyX = 0, joyY = 0, pointerId = null;
 let syncing = false, lastSync = 0, serverRemaining = matchDuration, lastFrame = performance.now();
 let matchEnded = false, myAlive = true, hintDismissed = false;
 let killerViewId = null, deathStartedAt = -Infinity, deathSequenceStartedAt = -Infinity, deathFacing = 0;
-const deathRevealDelay = 1100;
+const deathRevealDelay = 1000, respawnDuration = 5000;
 let wrongAttempts = 0;
 let binocularActive = false, sprintActive = false, paused = false, jumpStarted = -1000, lastPhotoAt = 0;
 const sprintPointers = new Set();
@@ -872,14 +872,14 @@ function advanceBots(dt,time){
     }
     touchBotFlag(player,time);
   }
-  if(!player.alive&&time-player.dead_at>=3500){
+  if(!player.alive&&time-player.dead_at>=respawnDuration){
     player.alive=1;player.dead_at=0;player.killer_id=null;player.killer_name=null;player.number=botNumber();player.wrong_attempts=0;setWrongAttempts(0);
     session.x=spawnPads.blue[0].x;session.z=spawnPads.blue[0].z;snapCamera();myAlive=true;clearDeath();
     localAvatar.root.visible=true;changeNumber(localAvatar,player.number);showFeedback('ĐÃ HỒI SINH!');
   }
   for(const bot of botMatch.bots){
     if(!bot.alive){
-      if(time-bot.dead_at>=3500){
+      if(time-bot.dead_at>=respawnDuration){
         bot.alive=1;bot.dead_at=0;bot.number=botNumber();bot.cooldown=2.5;bot.path=null;bot.repathAt=0;
         bot.x=bot.spawnX;bot.z=bot.spawnZ;
         const avatar=remoteAvatars.get(bot.id);if(avatar){avatar.root.visible=true;changeNumber(avatar,bot.number);}
@@ -1297,7 +1297,7 @@ function frame(time){
         camera.lookAt(x,targetGround+2.0,z);
       }
     }
-    const remaining=Math.max(0,3500-(time-deathStartedAt));
+    const remaining=Math.max(0,respawnDuration-(time-deathStartedAt));
     $('respawnCountdown').textContent=remaining>0?`HỒI SINH SAU ${Math.ceil(remaining/1000)} GIÂY`:'ĐANG HỒI SINH...';
   }
   animatePickups(time);
