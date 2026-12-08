@@ -20,9 +20,9 @@
         <button class="room-code" id="roomCodeButton" type="button" title="Sao chép mã phòng"><span id="roomModeLabel">PHÒNG</span> <b id="roomCode">------</b> ▢</button>
       </div>
       <div class="match-panel">
-        <div class="team-score blue"><span>PHE XANH</span><b id="blueScore">0</b></div>
+        <div class="team-score blue"><span id="blueScoreLabel">PHE XANH</span><b id="blueScore">0</b></div>
         <div class="match-center"><span id="matchClock">05:00</span><small id="matchStatus">CHƯA VÀO PHÒNG</small></div>
-        <div class="team-score red"><b id="redScore">0</b><span>PHE ĐỎ</span></div>
+        <div class="team-score red"><b id="redScore">0</b><span id="redScoreLabel">PHE ĐỎ</span></div>
       </div>
       <div class="hud-bottom">
         <div class="my-team" id="myTeam">CHƯA CHỌN PHE</div>
@@ -32,6 +32,7 @@
 
     <aside class="minimap" aria-label="Bản đồ nhỏ"><canvas id="minimap" width="112" height="112"></canvas><span>BẢN ĐỒ</span></aside>
     <div class="center-hint" id="centerHint">KÉO MÀN HÌNH ĐỂ NHÌN QUANH · DÙNG JOYSTICK ĐỂ ĐI</div>
+    <div class="ctf-objective" id="ctfObjective" hidden><strong id="ctfTitle">⚑ CƯỚP CỜ ĐỎ</strong><small id="ctfDetail">Đưa về cờ nhà để ghi điểm</small></div>
     <div class="view-reticle" aria-hidden="true"></div>
     <div class="feedback" id="feedback" role="status" aria-live="polite"></div>
     <div class="respawn" id="respawn" hidden>ĐANG HỒI SINH...</div>
@@ -79,6 +80,7 @@
         <div class="menu-form" id="menuForm">
           <label for="nameInput">TÊN CỦA BẠN</label>
           <input id="nameInput" maxlength="18" autocomplete="nickname" placeholder="Nhập tên của bạn">
+          <div class="mode-grid" role="group" aria-label="Chọn chế độ chơi"><button id="numbersMode" class="mode-choice selected" type="button" aria-pressed="true"><b>⚡ ĐẤU SỐ</b><small>Nhập số để ghi điểm</small></button><button id="ctfMode" class="mode-choice" type="button" aria-pressed="false"><b>⚑ CƯỚP CỜ</b><small>Mang cờ về căn cứ</small></button></div>
           <button class="bot-button" id="botButton" type="button">CHƠI VỚI MÁY <span>◆</span></button>
           <div class="online-label">CHƠI VỚI BẠN BÈ QUA MẠNG</div>
           <button class="create-button" id="createButton" type="button">TẠO PHÒNG MỚI</button>
@@ -86,7 +88,7 @@
           <div class="join-row"><input id="joinInput" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="MÃ 6 KÝ TỰ"><button id="joinButton" type="button">VÀO PHÒNG</button></div>
           <div class="form-error" id="formError" role="alert"></div>
         </div>
-        <div class="menu-footer">🕹 JOYSTICK ĐỂ CHẠY &nbsp;·&nbsp; ⌨ NHẬP SỐ ĐỂ HẠ GỤC</div>
+        <div class="menu-footer">🕹 JOYSTICK ĐỂ CHẠY &nbsp;·&nbsp; ↑ CHẠY VÀ NHẢY CÙNG LÚC</div>
       </div>
     </div>
   </main>
