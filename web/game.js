@@ -19,6 +19,7 @@ let selectedRule = 'numbers', flagStates = null, previousFlagStates = null;
 const flagVisuals = {};
 let typed = '', joyX = 0, joyY = 0, pointerId = null;
 let syncing = false, lastSync = 0, serverRemaining = matchDuration, lastFrame = performance.now();
+let roomRequestPending = false;
 let matchEnded = false, myAlive = true, hintDismissed = false;
 let killerViewId = null, deathStartedAt = -Infinity, deathSequenceStartedAt = -Infinity, deathFacing = 0;
 const deathRevealDelay = 1000, respawnDuration = 5000;
@@ -698,7 +699,19 @@ function wrongGuessFeedback(selfEliminated=false){
     osc.onended=()=>audio.close();
   }catch{}
 }
-async function api(path,payload){const response=await fetch(`/api/${path}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error||'Kết nối thất bại.'),data);return data;}
+async function api(path,payload,timeoutMs=0){
+  const controller=timeoutMs?new AbortController():null;
+  const timeout=controller?setTimeout(()=>controller.abort(),timeoutMs):null;
+  try{
+    const response=await fetch(`/api/${path}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:controller?.signal});
+    const data=await response.json();
+    if(!response.ok)throw Object.assign(new Error(data.error||'Kết nối thất bại.'),data);
+    return data;
+  }catch(err){
+    if(err.name==='AbortError')throw new Error('Kết nối quá lâu. Vui lòng thử lại.');
+    throw err;
+  }finally{if(timeout!==null)clearTimeout(timeout);}
+}
 function updateFlagState(flags,started){
   flagStates=flags;
   const panel=$('ctfObjective');
@@ -929,13 +942,25 @@ function advanceBots(dt,time){
   if(time-botMatch.lastHud>200)updateBotHud(time);
 }
 async function enterRoom(action){
+  if(roomRequestPending)return;
   const name=$('nameInput').value.trim()||'Người chơi';
   const code=$('joinInput').value.trim().toUpperCase();
   $('formError').textContent='';
   if(action==='join'&&code.length!==6){$('formError').textContent='Nhập mã phòng gồm 6 ký tự.';return;}
-  $('createButton').disabled=true;$('joinButton').disabled=true;$('botButton').disabled=true;
+  roomRequestPending=true;
+  const status=$('roomStatus'),button=$(action==='create'?'createButton':'joinButton');
+  const anchor=action==='create'?button:button.parentElement;
+  anchor.parentElement.insertBefore(status,anchor.nextSibling);
+  status.hidden=false;status.classList.remove('error');status.setAttribute('role','status');
+  status.textContent=action==='create'?'Đang tạo phòng và kết nối máy chủ...':'Đang kiểm tra mã phòng và kết nối...';
+  button.classList.add('loading');
+  $('createButton').textContent=action==='create'?'ĐANG TẠO PHÒNG…':$('createButton').textContent;
+  $('joinButton').textContent=action==='join'?'ĐANG VÀO…':'VÀO PHÒNG';
+  $('menuForm').setAttribute('aria-busy','true');
+  for(const id of ['createButton','joinButton','botButton','numbersMode','ctfMode','nameInput','joinInput'])$(id).disabled=true;
+  let failed=false;
   try{
-    const data=await api(action,{name,code,mode:selectedRule});
+    const data=await api(action,{name,code,mode:selectedRule},15000);
     session={...data,mode:'online',rule:data.mode||'numbers',rot:data.team==='blue'?Math.PI:0,hide:false};
     selectRule(session.rule);
     resetTools();
@@ -950,8 +975,15 @@ async function enterRoom(action){
     $('roomCode').textContent=data.code;
     overlay.classList.add('hidden');matchEnded=false;myAlive=true;hintDismissed=false;previousFlagStates=null;setWrongAttempts(data.wrongAttempts||0);
     setTyped('');syncLoop();
-  }catch(err){$('formError').textContent=err.message||'Không thể vào phòng.';}
-  finally{$('createButton').disabled=false;$('joinButton').disabled=false;$('botButton').disabled=false;}
+  }catch(err){
+    failed=true;status.classList.add('error');status.setAttribute('role','alert');
+    status.textContent=err instanceof TypeError?'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.':err.message||'Không thể vào phòng.';
+  }finally{
+    roomRequestPending=false;$('menuForm').setAttribute('aria-busy','false');
+    for(const id of ['createButton','joinButton','botButton','numbersMode','ctfMode','nameInput','joinInput'])$(id).disabled=false;
+    button.classList.remove('loading');$('joinButton').textContent='VÀO PHÒNG';selectRule(selectedRule);
+    if(!failed)status.hidden=true;
+  }
 }
 function nearestEnemy(number=null){
   if(!session)return null;
