@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <main class="app">
+  <main class="app" id="app">
     <div id="scene3d" class="scene3d" aria-label="Bản đồ game 3D"></div>
     <div class="vignette"></div>
 
@@ -45,9 +45,10 @@
         <div class="joystick" id="joystick" aria-label="Joystick di chuyển" role="application"><div class="joystick-cross">+</div><div class="joystick-knob" id="joystickKnob"></div></div>
         <div class="move-tip">KÉO ĐỂ CHẠY</div>
       </div>
-      <div class="right-actions"><button id="jumpButton" class="round-action" type="button" aria-label="Nhảy">↑<span>NHẢY</span></button><button id="sprintButton" class="round-action" type="button" aria-label="Chạy nhanh">✦<span>CHẠY</span></button><button id="toolsTrigger" class="round-action tools-trigger" type="button" aria-label="Mở công cụ" aria-expanded="false" aria-controls="hotbar">🎒<span>ĐỒ DÙNG</span></button><button id="typeTrigger" class="type-trigger" type="button" aria-label="Mở bàn phím nhập số">⌨<span>NHẬP SỐ</span></button></div>
+      <div class="right-actions"><button id="jumpButton" class="round-action" type="button" aria-label="Nhảy">↑<span>NHẢY</span></button><button id="sprintButton" class="round-action" type="button" aria-label="Chạy nhanh">✦<span>CHẠY</span></button><button id="toolsTrigger" class="round-action tools-trigger" type="button" aria-label="Mở công cụ" aria-expanded="false" aria-controls="hotbar">🎒<span>ĐỒ DÙNG</span></button><button id="typeTrigger" class="type-trigger" type="button" aria-label="Mở bàn phím nhập số">⌨<span>NHẬP SỐ</span><b id="strikeBadge" class="strike-badge"></b></button></div>
       <div class="attack-control" id="attackControl" hidden>
         <div class="type-header"><span>⌨ NHẬP SỐ TRÊN TRÁN</span><button id="closeTypeButton" type="button" aria-label="Đóng bàn phím">×</button></div>
+        <div class="strike-meter" id="strikeMeter">LẦN SAI: 0/3</div>
         <div class="answer-bar"><span id="answerText">NHẬP SỐ</span><button type="button" id="clearButton" aria-label="Xóa số">⌫</button></div>
         <div class="number-pad" id="numberPad" aria-label="Bàn phím số">
           <button type="button" data-digit="1">1</button><button type="button" data-digit="2">2</button><button type="button" data-digit="3">3</button>

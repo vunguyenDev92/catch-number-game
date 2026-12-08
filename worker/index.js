@@ -16,7 +16,7 @@ const clamp = (n, min, max) => Math.max(min, Math.min(max, Number(n) || 0));
 const matchDuration = 300000;
 const scoreToWin = 20;
 const roomQuery = 'SELECT code, blue_score, red_score, started_at, created_at FROM rooms WHERE code = ?';
-const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, hidden, dead_at, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
+const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
 const houses = [{x:-16,z:16},{x:16,z:16},{x:-16,z:-16},{x:16,z:-16},{x:-30,z:31},{x:30,z:31},{x:-30,z:-31},{x:30,z:-31}];
 const spawnPads = {
   blue: [{x:0,z:37},{x:-36,z:35},{x:36,z:35},{x:-20,z:15},{x:20,z:15},{x:0,z:10}],
@@ -74,7 +74,7 @@ async function joinRoom(db, body) {
   await db.prepare('INSERT INTO players (id, room_code, token, name, team, x, z, rot, number, alive, dead_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)').bind(id, code, token, cleanName(body.name), team, x, z, team === 'blue' ? Math.PI : 0, number, t).run();
   const total = (teams.blue || 0) + (teams.red || 0) + 1;
   if (total >= 2 && !room.started_at) await db.prepare('UPDATE rooms SET started_at = ? WHERE code = ? AND started_at IS NULL').bind(t, code).run();
-  return json({ code, id, token, team, x, z, number });
+  return json({ code, id, token, team, x, z, number, wrongAttempts: 0 });
 }
 
 async function authenticated(db, body) {
@@ -86,9 +86,9 @@ async function sync(db, body) {
   const me = await authenticated(db, body);
   if (!me) return error('Phiên chơi không hợp lệ.', 401);
   const t = now();
-  let x = me.x, z = me.z, rot = me.rot, alive = me.alive, deadAt = me.dead_at, number = me.number, hidden = 0;
+  let x = me.x, z = me.z, rot = me.rot, alive = me.alive, deadAt = me.dead_at, number = me.number, hidden = 0, respawned = false;
   if (!alive && t - deadAt >= 3500) {
-    alive = 1; deadAt = 0;
+    alive = 1; deadAt = 0; respawned = true;
     const active = await db.prepare('SELECT team, x, z, number FROM players WHERE room_code = ? AND id != ? AND alive = 1 AND last_seen > ?').bind(me.room_code, me.id, t - 12000).all();
     number = uniqueNumber(active.results || []);
     ({x,z} = chooseSpawn(me.team, active.results || []));
@@ -99,9 +99,9 @@ async function sync(db, body) {
     rot = clamp(body.rot, -6.29, 6.29);
     hidden = body.hide && insideHouse(x,z) ? 1 : 0;
   }
-  await db.prepare('UPDATE players SET x = ?, z = ?, rot = ?, alive = ?, hidden = ?, dead_at = ?, number = ?, last_seen = ? WHERE id = ?').bind(x, z, rot, alive, hidden, deadAt, number, t, me.id).run();
+  await db.prepare('UPDATE players SET x = ?, z = ?, rot = ?, alive = ?, hidden = ?, dead_at = ?, number = ?, wrong_attempts = CASE WHEN ? THEN 0 ELSE wrong_attempts END, last_seen = ? WHERE id = ? AND alive = ? AND dead_at = ?').bind(x, z, rot, alive, hidden, deadAt, number, respawned ? 1 : 0, t, me.id, me.alive, me.dead_at).run();
   const room = await db.prepare(roomQuery).bind(me.room_code).first();
-  const list = await db.prepare('SELECT id, name, team, x, z, rot, number, alive, hidden, dead_at FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
+  const list = await db.prepare('SELECT id, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
   const pickups = await db.prepare('SELECT item_id AS id, type, x, z, available_at AS availableAt FROM room_pickups WHERE room_code = ?').bind(me.room_code).all();
   return json({ room: { code: room.code, blue: room.blue_score, red: room.red_score, startedAt: room.started_at, remaining: room.started_at ? Math.max(0, matchDuration - (t - room.started_at)) : matchDuration }, players: list.results || [], pickups: pickups.results || [], serverTime: t });
 }
@@ -123,15 +123,25 @@ async function attack(db, body) {
   if (!me || !me.alive) return error('Bạn chưa thể tấn công.', 401);
   const number = Number(body.number);
   if (!Number.isInteger(number) || number < 100 || number > 999) return error('Nhập đúng ba chữ số trên trán.');
-  const target = await db.prepare('SELECT id, team, number FROM players WHERE room_code = ? AND number = ? AND team != ? AND alive = 1 AND hidden = 0 AND last_seen > ? LIMIT 1').bind(me.room_code, number, me.team, now() - 12000).first();
-  if (!target) return error('Sai số hoặc đối thủ đang ẩn nấp.');
   const room = await db.prepare(roomQuery).bind(me.room_code).first();
   if (!room.started_at || now() - room.started_at > matchDuration || room.blue_score >= scoreToWin || room.red_score >= scoreToWin) return error('Trận đấu chưa bắt đầu hoặc đã kết thúc.');
+  const target = await db.prepare('SELECT id, team, number FROM players WHERE room_code = ? AND number = ? AND team != ? AND alive = 1 AND hidden = 0 AND last_seen > ? LIMIT 1').bind(me.room_code, number, me.team, now() - 12000).first();
+  if (!target) {
+    const hiddenTarget = await db.prepare('SELECT id FROM players WHERE room_code = ? AND number = ? AND team != ? AND alive = 1 AND hidden = 1 AND last_seen > ? LIMIT 1').bind(me.room_code, number, me.team, now() - 12000).first();
+    if (hiddenTarget) return error('Đối thủ đang ẩn nấp. Hãy chờ họ lộ diện.');
+    const enemy = await db.prepare('SELECT id FROM players WHERE room_code = ? AND team != ? AND alive = 1 AND last_seen > ? LIMIT 1').bind(me.room_code, me.team, now() - 12000).first();
+    if (!enemy) return error('Chưa có đối thủ để đoán số.');
+    const wrongAttempts = Math.min(3, me.wrong_attempts + 1);
+    const selfEliminated = wrongAttempts >= 3;
+    const result = await db.prepare('UPDATE players SET wrong_attempts = ?, alive = ?, dead_at = ? WHERE id = ? AND alive = 1 AND wrong_attempts = ?').bind(wrongAttempts, selfEliminated ? 0 : 1, selfEliminated ? now() : me.dead_at, me.id, me.wrong_attempts).run();
+    if (!result.meta?.changes) return error('Trạng thái người chơi đã thay đổi. Hãy thử lại.');
+    return json({ error: selfEliminated ? 'Sai 3 lần! Bạn đã bị hạ và sẽ hồi sinh.' : `Sai số! Còn ${3 - wrongAttempts} lần thử.`, wrongAttempts, selfEliminated }, 400);
+  }
   const result = await db.prepare('UPDATE players SET alive = 0, dead_at = ? WHERE id = ? AND alive = 1 AND number = ?').bind(now(), target.id, target.number).run();
   if (!result.meta?.changes) return error('Đối thủ đã bị hạ.');
   const scoreColumn = me.team === 'blue' ? 'blue_score' : 'red_score';
   await db.prepare(`UPDATE rooms SET ${scoreColumn} = ${scoreColumn} + 1 WHERE code = ?`).bind(me.room_code).run();
-  return json({ success: true, targetId: target.id });
+  return json({ success: true, targetId: target.id, wrongAttempts: me.wrong_attempts });
 }
 
 export default {

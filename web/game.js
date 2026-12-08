@@ -20,9 +20,13 @@ let botMatch = null;
 let typed = '', joyX = 0, joyY = 0, pointerId = null;
 let syncing = false, lastSync = 0, serverRemaining = matchDuration, lastFrame = performance.now();
 let matchEnded = false, myAlive = true, hintDismissed = false;
+let wrongAttempts = 0;
 let binocularActive = false, sprintActive = false, paused = false, jumpStarted = -1000, lastPhotoAt = 0;
 let viewYaw = Math.PI, viewPitch = 0, lookPointerId = null, lookX = 0, lookY = 0;
 let cameraGroundY = 0, landingDip = 0, wasAirborne = false;
+let waterMaterial = null, wasInWater = false, lastSplashAt = 0;
+const splashParticles=[];
+const splashGeometry=new THREE.BoxGeometry(.13,.13,.13);
 let handRig = null;
 const inventory = {camera:false,binocular:false};
 const pickupVisuals = new Map();
@@ -53,9 +57,15 @@ const terrainClearings = [
   ...Object.values(spawnPads).flat().map(({x,z})=>({x,z,r:4.5})),
 ];
 function smooth01(value){const t=Math.max(0,Math.min(1,value));return t*t*(3-2*t);}
+const bridgeCenters = [-24,0,24];
+function riverFootprint(x,z){return Math.abs(x-10)<2.2&&Math.abs(z)<35.5;}
+function onBridge(x,z){return Math.abs(x-10)<3.05&&bridgeCenters.some(center=>Math.abs(z-center)<2.2);}
+function inRiver(x,z){return riverFootprint(x,z)&&!onBridge(x,z);}
+function groundSurfaceHeight(x,z){return onBridge(x,z)?.49:terrainHeight(x,z);}
 function terrainHeight(x,z){
   const cx=-47+2*Math.max(0,Math.min(47,Math.floor((x+48)/2)));
   const cz=-47+2*Math.max(0,Math.min(47,Math.floor((z+48)/2)));
+  if(riverFootprint(cx,cz))return -.62;
   let height=0;
   for(const hill of elevationZones){
     const distance=Math.hypot((cx-hill.x)/hill.rx,(cz-hill.z)/hill.rz);
@@ -478,8 +488,8 @@ function buildWorld() {
     const index=z*tilesPerSide+x;
     const px=-47+x*2,pz=-47+z*2,height=terrainHeight(px,pz);
     dummy.scale.set(1,1,1);dummy.position.set(px,height-.08,pz);dummy.updateMatrix();ground.setMatrixAt(index,dummy.matrix);
-    ground.setColorAt(index,new THREE.Color(shades[(x*7+z*11+x*z)%shades.length]));
-    dummy.scale.set(1,height+.24,1);dummy.position.set(px,(height-.4)/2,pz);dummy.updateMatrix();soil.setMatrixAt(index,dummy.matrix);
+    ground.setColorAt(index,new THREE.Color(riverFootprint(px,pz)?0xb5c9a6:shades[(x*7+z*11+x*z)%shades.length]));
+    dummy.scale.set(1,height+1.12,1);dummy.position.set(px,(height-1.28)/2,pz);dummy.updateMatrix();soil.setMatrixAt(index,dummy.matrix);
   }
   ground.instanceMatrix.needsUpdate=true;soil.instanceMatrix.needsUpdate=true;soil.receiveShadow=true;scene.add(soil,ground);
   const pathMat=mat(0xffffff,{map:pixelTexture('cobble')});
@@ -492,8 +502,8 @@ function buildWorld() {
   const edge=mat(0xffffff,{map:pixelTexture('dirt',8,1)});
   box(97,1.3,.7,edge,0,.55,-48.5);box(97,1.3,.7,edge,0,.55,48.5);
   box(.7,1.3,97,edge,-48.5,.55,0);box(.7,1.3,97,edge,48.5,.55,0);
-  const stone=mat(0xffffff,{map:pixelTexture('stone')}),wood=mat(0xffffff,{map:pixelTexture('wood')}),water=mat(0xffffff,{map:pixelTexture('water',1,5),transparent:true,opacity:.93});
-  box(5.2,.2,72,mat(0x7c9f67),10,-.03,0);
+  const stone=mat(0xffffff,{map:pixelTexture('stone')}),wood=mat(0xffffff,{map:pixelTexture('wood')}),water=mat(0xffffff,{map:pixelTexture('water',1,5),transparent:true,opacity:.78});
+  waterMaterial=water;
   box(4.4,.08,71,water,10,.08,0);
   for(const side of [-1,1]){
     box(.42,.45,72,mat(0xd7c59e,{map:pixelTexture('stone',1,12)}),10+side*2.55,.14,0);
@@ -584,7 +594,7 @@ function buildWorld() {
 function snapCamera(){
   if(!session||!camera)return;
   viewYaw=session.rot;viewPitch=0;
-  cameraGroundY=terrainHeight(session.x,session.z);landingDip=0;wasAirborne=false;
+  cameraGroundY=groundSurfaceHeight(session.x,session.z);landingDip=0;wasAirborne=false;
   camera.position.set(session.x,cameraGroundY+2.34,session.z);
   aimCamera(camera.position.y);
 }
@@ -598,7 +608,7 @@ function faceVisibleToViewer(player,x,z){
 }
 function hasSightLine(x1,z1,x2,z2){
   const steps=Math.ceil(Math.hypot(x2-x1,z2-z1)/.55);
-  const startY=terrainHeight(x1,z1)+2.25,endY=terrainHeight(x2,z2)+2.3;
+  const startY=groundSurfaceHeight(x1,z1)+2.25,endY=groundSurfaceHeight(x2,z2)+2.3;
   for(let i=2;i<steps-1;i++){
     const t=i/steps,x=x1+(x2-x1)*t,z=z1+(z2-z1)*t;
     if(solidRects.some(r=>Math.abs(x-r.x)<r.hx&&Math.abs(z-r.z)<r.hz)||obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r*.68))return false;
@@ -651,7 +661,45 @@ function findRoute(x1,z1,x2,z2){
 }
 function setTyped(value){typed=value.slice(0,3);answerText.textContent=typed||'NHẬP SỐ';answerText.parentElement.classList.toggle('empty',!typed);}
 function showFeedback(text){feedbackEl.textContent=text;feedbackEl.classList.remove('show');void feedbackEl.offsetWidth;feedbackEl.classList.add('show');}
-async function api(path,payload){const response=await fetch(`/api/${path}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});const data=await response.json();if(!response.ok)throw Error(data.error||'Kết nối thất bại.');return data;}
+function spawnSplash(x,z){
+  for(let i=0;i<5;i++){
+    const angle=i*Math.PI*2/5+Math.random()*.45;
+    const particle=new THREE.Mesh(splashGeometry,new THREE.MeshBasicMaterial({color:i%2?0xaff3ff:0xffffff,transparent:true,opacity:.9}));
+    particle.position.set(x+Math.sin(angle)*.24,.15,z+Math.cos(angle)*.24);
+    particle.userData={vx:Math.sin(angle)*(1+Math.random()*.6),vz:Math.cos(angle)*(1+Math.random()*.6),vy:1.5+Math.random()*.5,age:0};
+    scene.add(particle);splashParticles.push(particle);
+  }
+}
+function animateSplashes(dt){
+  for(let i=splashParticles.length-1;i>=0;i--){
+    const particle=splashParticles[i],data=particle.userData;data.age+=dt;
+    if(data.age>.55){scene.remove(particle);particle.material.dispose();splashParticles.splice(i,1);continue;}
+    particle.position.x+=data.vx*dt;particle.position.z+=data.vz*dt;
+    particle.position.y+=(data.vy-data.age*5)*dt;
+    particle.material.opacity=.9*(1-data.age/.55);
+  }
+}
+function setWrongAttempts(count){
+  wrongAttempts=Math.max(0,Math.min(3,count));
+  $('strikeMeter').textContent=`LẦN SAI: ${wrongAttempts}/3`;
+  $('strikeBadge').textContent=wrongAttempts?`${wrongAttempts}/3`:'';
+  $('strikeMeter').classList.toggle('danger',wrongAttempts>=2);
+}
+function wrongGuessFeedback(selfEliminated=false){
+  const app=$('app');app.classList.remove('wrong-guess');void app.offsetWidth;app.classList.add('wrong-guess');
+  setTimeout(()=>app.classList.remove('wrong-guess'),selfEliminated?650:390);
+  if(navigator.vibrate)navigator.vibrate(selfEliminated?[80,60,130]:[45]);
+  try{
+    const audio=new (window.AudioContext||window.webkitAudioContext)();
+    const osc=audio.createOscillator(),gain=audio.createGain();
+    osc.type='square';osc.frequency.setValueAtTime(selfEliminated?230:340,audio.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(100,audio.currentTime+.17);
+    gain.gain.setValueAtTime(.045,audio.currentTime);gain.gain.exponentialRampToValueAtTime(.001,audio.currentTime+.2);
+    osc.connect(gain);gain.connect(audio.destination);osc.start();osc.stop(audio.currentTime+.21);
+    osc.onended=()=>audio.close();
+  }catch{}
+}
+async function api(path,payload){const response=await fetch(`/api/${path}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});const data=await response.json();if(!response.ok)throw Object.assign(new Error(data.error||'Kết nối thất bại.'),data);return data;}
 function updateHud(state){
   $('roomCode').textContent=session.code;
   $('roomModeLabel').textContent=session.mode==='bot'?'CHẾ ĐỘ':'PHÒNG';
@@ -673,9 +721,10 @@ function syncPlayers(rows){
       if(!localAvatar)continue;
       if(myAlive!==Boolean(row.alive)){
         myAlive=Boolean(row.alive);$('respawn').hidden=myAlive;
-        if(myAlive){session.x=row.x;session.z=row.z;snapCamera();showFeedback('ĐÃ HỒI SINH!');}
+        if(myAlive){session.x=row.x;session.z=row.z;snapCamera();setWrongAttempts(0);showFeedback('ĐÃ HỒI SINH!');}
         else showFeedback('BẠN BỊ HẠ GỤC!');
       }
+      if(session.mode==='online')setWrongAttempts(row.wrong_attempts||0);
       if(Math.hypot(session.x-row.x,session.z-row.z)>3){session.x=row.x;session.z=row.z;snapCamera();}
       session.number=row.number;
       if(session.mode==='online'&&session.hide!==Boolean(row.hidden))applyHideState(Boolean(row.hidden));
@@ -684,7 +733,7 @@ function syncPlayers(rows){
       continue;
     }
     let avatar=remoteAvatars.get(row.id);
-    if(!avatar){avatar=createAvatar(row.team,row.name,row.number);avatar.root.position.set(row.x,terrainHeight(row.x,row.z),row.z);remoteAvatars.set(row.id,avatar);}
+    if(!avatar){avatar=createAvatar(row.team,row.name,row.number);avatar.root.position.set(row.x,groundSurfaceHeight(row.x,row.z),row.z);remoteAvatars.set(row.id,avatar);}
     avatar.destX=row.x;avatar.destZ=row.z;avatar.destRot=row.rot;
     avatar.root.visible=Boolean(row.alive)&&!(row.hidden&&row.team!==session.team)&&Math.hypot(row.x-session.x,row.z-session.z)<=(binocularActive?30:18);changeNumber(avatar,row.number);
   }
@@ -720,7 +769,7 @@ function startBotGame(){
   resetTools();
   updatePickups(pickupSpawns.map(item=>({...item,availableAt:0})));
   localAvatar=createAvatar('blue',name,session.number,true);
-  localAvatar.root.position.set(session.x,terrainHeight(session.x,session.z),session.z);
+  localAvatar.root.position.set(session.x,groundSurfaceHeight(session.x,session.z),session.z);
   snapCamera();
   setupHands('blue');
   const player={id:session.id,name,team:'blue',x:session.x,z:session.z,rot:session.rot,number:session.number,alive:1,hidden:0,dead_at:0};
@@ -735,7 +784,7 @@ function startBotGame(){
   });
   botMatch={blue:0,red:0,startedAt:performance.now(),scoutUntil:performance.now()+4000,lastHud:0,bots};
   $('myTeam').textContent='BẠN: PHE XANH';$('myTeam').className='my-team blue';
-  overlay.classList.add('hidden');matchEnded=false;myAlive=true;hintDismissed=false;$('respawn').hidden=true;
+  overlay.classList.add('hidden');matchEnded=false;myAlive=true;hintDismissed=false;$('respawn').hidden=true;setWrongAttempts(0);
   setTyped('');syncPlayers([...players.values()]);updateBotHud(performance.now());
 }
 function advanceBots(dt,time){
@@ -743,7 +792,7 @@ function advanceBots(dt,time){
   const player=players.get(session.id);
   player.x=session.x;player.z=session.z;player.rot=session.rot;player.hidden=session.hide?1:0;
   if(!player.alive&&time-player.dead_at>=3500){
-    player.alive=1;player.dead_at=0;player.number=botNumber();
+    player.alive=1;player.dead_at=0;player.number=botNumber();player.wrong_attempts=0;setWrongAttempts(0);
     session.x=spawnPads.blue[0].x;session.z=spawnPads.blue[0].z;snapCamera();myAlive=true;$('respawn').hidden=true;
     localAvatar.root.visible=true;changeNumber(localAvatar,player.number);showFeedback('ĐÃ HỒI SINH!');
   }
@@ -766,7 +815,7 @@ function advanceBots(dt,time){
       if(!bot.path||time>=bot.repathAt){bot.path=routeClear(bot.x,bot.z,target.x,target.z)?[]:findRoute(bot.x,bot.z,target.x,target.z);bot.repathAt=time+2400;}
       while(bot.path.length&&Math.hypot(bot.path[0].x-bot.x,bot.path[0].z-bot.z)<.9)bot.path.shift();
       const waypoint=bot.path[0]||target,wayDistance=Math.max(.001,Math.hypot(waypoint.x-bot.x,waypoint.z-bot.z));
-      const dx=(waypoint.x-bot.x)/wayDistance,dz=(waypoint.z-bot.z)/wayDistance,step=(bot.team==='red'?3.15:2.9)*dt;
+      const dx=(waypoint.x-bot.x)/wayDistance,dz=(waypoint.z-bot.z)/wayDistance,step=(bot.team==='red'?3.15:2.9)*dt*(inRiver(bot.x,bot.z)?.54:1);
       const direction=Math.atan2(dx,dz),side=Number(bot.id.slice(4))%2?-1:1;
       for(const offset of [0,side*.55,-side*.55,side*1.1,-side*1.1,side*1.65,-side*1.65,Math.PI]){
         const angle=direction+offset,nx=bot.x+Math.sin(angle)*step,nz=bot.z+Math.cos(angle)*step;
@@ -797,13 +846,13 @@ async function enterRoom(action){
     players.clear();for(const avatar of remoteAvatars.values())scene.remove(avatar.root);remoteAvatars.clear();
     if(localAvatar)scene.remove(localAvatar.root);
     localAvatar=createAvatar(data.team,name,data.number,true);
-    localAvatar.root.position.set(data.x,terrainHeight(data.x,data.z),data.z);
+    localAvatar.root.position.set(data.x,groundSurfaceHeight(data.x,data.z),data.z);
     snapCamera();
     setupHands(data.team);
     $('myTeam').textContent=data.team==='blue'?'BẠN: PHE XANH':'BẠN: PHE ĐỎ';
     $('myTeam').className=`my-team ${data.team}`;
     $('roomCode').textContent=data.code;
-    overlay.classList.add('hidden');matchEnded=false;myAlive=true;hintDismissed=false;
+    overlay.classList.add('hidden');matchEnded=false;myAlive=true;hintDismissed=false;setWrongAttempts(data.wrongAttempts||0);
     setTyped('');syncLoop();
   }catch(err){$('formError').textContent=err.message||'Không thể vào phòng.';}
   finally{$('createButton').disabled=false;$('joinButton').disabled=false;$('botButton').disabled=false;}
@@ -815,19 +864,32 @@ function nearestEnemy(number=null){
 }
 async function attack(){
   if(!session||matchEnded||!myAlive)return;
-  if(!typed){showFeedback('NHẬP SỐ TRÊN TRÁN!');return;}
+  if(typed.length!==3){showFeedback('NHẬP ĐỦ 3 CHỮ SỐ!');return;}
   const number=Number(typed);setTyped('');
-  const target=nearestEnemy(number);
-  if(!target){showFeedback('SAI SỐ HOẶC ĐỐI THỦ ĐANG ẨN NẤP');return;}
   if(session.mode==='bot'){
+    const target=nearestEnemy(number);
+    if(!target){
+      const hidden=[...players.values()].some(p=>p.team!==session.team&&p.alive&&p.hidden&&p.number===number);
+      if(hidden){showFeedback('ĐỐI THỦ ĐANG ẨN NẤP');return;}
+      if(!nearestEnemy()){showFeedback('CHƯA CÓ ĐỐI THỦ ĐỂ ĐOÁN');return;}
+      setWrongAttempts(wrongAttempts+1);players.get(session.id).wrong_attempts=wrongAttempts;
+      const eliminated=wrongAttempts>=3;wrongGuessFeedback(eliminated);
+      if(eliminated){const player=players.get(session.id);player.alive=0;player.dead_at=performance.now();myAlive=false;$('respawn').hidden=false;setTypeOpen(false);showFeedback('SAI 3 LẦN · BẠN ĐÃ BỊ HẠ!');}
+      else showFeedback(`SAI SỐ · CÒN ${3-wrongAttempts} LẦN THỬ`);
+      return;
+    }
     const bot=players.get(target.id);
     if(!bot?.alive||!botMatch)return;
     bot.alive=0;bot.dead_at=performance.now();botMatch.blue++;
     const avatar=remoteAvatars.get(bot.id);if(avatar)avatar.root.visible=false;
     showFeedback('HẠ GỤC BOT! +1 CHO ĐỘI');setTypeOpen(false);updateBotHud(performance.now());return;
   }
-  try{await api('attack',{code:session.code,id:session.id,token:session.token,number});showFeedback('HẠ GỤC! +1 CHO ĐỘI');setTypeOpen(false);syncLoop();}
-  catch(err){showFeedback(err.message||'CHƯA HẠ ĐƯỢC ĐỐI THỦ');}
+  try{const result=await api('attack',{code:session.code,id:session.id,token:session.token,number});setWrongAttempts(result.wrongAttempts);showFeedback('HẠ GỤC! +1 CHO ĐỘI');setTypeOpen(false);syncLoop();}
+  catch(err){
+    if(Number.isInteger(err.wrongAttempts)){setWrongAttempts(err.wrongAttempts);wrongGuessFeedback(err.selfEliminated);}
+    if(err.selfEliminated){myAlive=false;$('respawn').hidden=false;setTypeOpen(false);}
+    showFeedback(err.message||'CHƯA HẠ ĐƯỢC ĐỐI THỦ');
+  }
 }
 function finishMatch(room){
   if(matchEnded)return;matchEnded=true;
@@ -900,7 +962,7 @@ function takePhoto(){
   if(performance.now()-lastPhotoAt<1400){showFeedback('MÁY ẢNH ĐANG SẴN SÀNG LẠI');return;}
   const candidates=[...players.values()].filter(p=>p.id!==session.id&&p.alive&&!(p.hidden&&p.team!==session.team))
     .map(p=>{
-      const point=new THREE.Vector3(p.x,terrainHeight(p.x,p.z)+2.3,p.z).project(camera);
+      const point=new THREE.Vector3(p.x,groundSurfaceHeight(p.x,p.z)+2.3,p.z).project(camera);
       return {p,point,distance:Math.hypot(p.x-session.x,p.z-session.z)};
     }).filter(item=>item.distance<=(binocularActive?26:16)&&item.point.z<1&&item.point.z>-1&&Math.abs(item.point.x)<.64&&Math.abs(item.point.y)<.56&&faceVisibleToViewer(item.p,session.x,session.z)&&hasSightLine(session.x,session.z,item.p.x,item.p.z))
     .sort((a,b)=>(Math.abs(a.point.x)+Math.abs(a.point.y)*.7+a.distance*.006)-(Math.abs(b.point.x)+Math.abs(b.point.y)*.7+b.distance*.006));
@@ -909,7 +971,7 @@ function takePhoto(){
   renderer.render(scene,camera);
   const source=renderer.domElement;
   const px=(target.point.x*.5+.5)*source.width,py=(-target.point.y*.5+.5)*source.height;
-  const targetY=terrainHeight(target.p.x,target.p.z);
+  const targetY=groundSurfaceHeight(target.p.x,target.p.z);
   const headTop=new THREE.Vector3(target.p.x,targetY+2.78,target.p.z).project(camera);
   const headBottom=new THREE.Vector3(target.p.x,targetY+1.83,target.p.z).project(camera);
   const headPixels=Math.abs(headTop.y-headBottom.y)*source.height/2;
@@ -929,6 +991,7 @@ function takePhoto(){
 }
 function resetTools(){
   binocularActive=false;sprintActive=false;paused=false;
+  wasInWater=false;$('app').classList.remove('in-water','wrong-guess');
   if(handRig&&camera){camera.remove(handRig.root);handRig=null;}
   inventory.camera=false;inventory.binocular=false;updateInventoryUI();clearPickups();
   $('binocularView').hidden=true;$('binocularButton').classList.remove('active');
@@ -993,6 +1056,7 @@ function drawMinimap(){
   c.globalAlpha=1;
   c.fillStyle='#c8b99d';c.fillRect(53,5,6,102);c.fillRect(20,toZ(-24)-2,72,4);c.fillRect(20,toZ(24)-2,72,4);
   c.fillStyle='#58aade';c.fillRect(toX(10)-3,toZ(-35),6,70*scale);
+  c.fillStyle='#b5875f';for(const bridgeZ of bridgeCenters)c.fillRect(toX(10)-4,toZ(bridgeZ)-2,8,4);
   c.fillStyle='#b5875f';for(const h of houses)c.fillRect(toX(h.x)-3,toZ(h.z)-3,6,6);
   for(const landmark of mapLandmarks){c.fillStyle=landmark.color;c.fillRect(toX(landmark.x)-2,toZ(landmark.z)-2,landmark.size*.65,landmark.size*.65);}
   c.strokeStyle='#dcebc9';c.lineWidth=2;c.strokeRect(5,5,102,102);
@@ -1019,7 +1083,7 @@ function drawTarget(){
     .filter(p=>{
       if(p.distance>(binocularActive?30:18))return false;
       if(!faceVisibleToViewer(p,session.x,session.z))return false;
-      const point=new THREE.Vector3(p.x,terrainHeight(p.x,p.z)+2.25,p.z).project(camera);
+      const point=new THREE.Vector3(p.x,groundSurfaceHeight(p.x,p.z)+2.25,p.z).project(camera);
       if(point.z<=-1||point.z>=1||Math.abs(point.x)>.88||Math.abs(point.y)>.9)return false;
       return hasSightLine(session.x,session.z,p.x,p.z);
     }).sort((a,b)=>a.distance-b.distance)[0];
@@ -1031,6 +1095,8 @@ function drawTarget(){
 function frame(time){
   const dt=Math.min((time-lastFrame)/1000,.05);lastFrame=time;
   if(windmillRotor)windmillRotor.rotation.z+=dt*.38;
+  if(waterMaterial)waterMaterial.map.offset.y=(waterMaterial.map.offset.y+dt*.028)%1;
+  animateSplashes(dt);
   if(session?.mode==='bot'){
     if(paused&&botMatch){botMatch.startedAt+=dt*1000;if(time-botMatch.lastHud>200)updateBotHud(time);}
     else advanceBots(dt,time);
@@ -1044,7 +1110,7 @@ function frame(time){
     const moving=myAlive&&len>.05&&!matchEnded&&!paused;
     const sprinting=moving&&(sprintActive||keys.has('shift'));
     if(moving){
-      const step=(sprinting?9.1:6.4)*dt;
+      const step=(sprinting?9.1:6.4)*dt*(inRiver(session.x,session.z)?.54:1);
       if(canMove(session.x+dx*step,session.z))session.x+=dx*step;
       if(canMove(session.x,session.z+dz*step))session.z+=dz*step;
       localAvatar.walk+=dt*(sprinting?16:11);
@@ -1057,7 +1123,11 @@ function frame(time){
     const jumpY=airborne?Math.sin(jumpProgress*Math.PI)*1.13:0;
     if(wasAirborne&&!airborne)landingDip=.18;
     wasAirborne=airborne;landingDip=Math.max(0,landingDip-dt*.65);
-    const groundY=terrainHeight(session.x,session.z);
+    const wet=inRiver(session.x,session.z);
+    if(wet!==wasInWater){wasInWater=wet;if(wet){showFeedback('ĐANG LỘI QUA SÔNG · DI CHUYỂN CHẬM');if(navigator.vibrate)navigator.vibrate(15);}}
+    $('app').classList.toggle('in-water',wet);
+    if(wet&&moving&&time-lastSplashAt>360){lastSplashAt=time;spawnSplash(session.x,session.z);}
+    const groundY=groundSurfaceHeight(session.x,session.z);
     cameraGroundY+=(groundY-cameraGroundY)*Math.min(1,dt*10);
     localAvatar.root.position.set(session.x,groundY+jumpY,session.z);
     session.rot=viewYaw;
@@ -1096,7 +1166,7 @@ function frame(time){
       const beforeX=avatar.root.position.x,beforeZ=avatar.root.position.z;
       avatar.root.position.x+=(avatar.destX-beforeX)*Math.min(1,dt*8);
       avatar.root.position.z+=(avatar.destZ-beforeZ)*Math.min(1,dt*8);
-      avatar.root.position.y+=(terrainHeight(avatar.root.position.x,avatar.root.position.z)-avatar.root.position.y)*Math.min(1,dt*9);
+      avatar.root.position.y+=(groundSurfaceHeight(avatar.root.position.x,avatar.root.position.z)-avatar.root.position.y)*Math.min(1,dt*9);
       avatar.body.rotation.y=avatar.destRot;
       const moving=Math.hypot(avatar.destX-beforeX,avatar.destZ-beforeZ)>.04;
       avatar.walk=moving?avatar.walk+dt*10:0;

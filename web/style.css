@@ -17,6 +17,13 @@
 .hud-bottom{max-width:320px}.minimap{border-color:#c4e1e9;background:#14334bac}
 .hide-status{position:absolute;z-index:13;top:calc(env(safe-area-inset-top) + 150px);left:50%;transform:translateX(-50%);padding:6px 12px;border:2px solid #ffe878;border-radius:18px;background:#1d3f39e0;color:#ffeb93;font-family:'Barlow Condensed',sans-serif;font-size:16px;font-weight:900;letter-spacing:.06em;white-space:nowrap}
 .hide-status[hidden],.binocular-view[hidden],.photo-panel[hidden],.pause-panel[hidden],.attack-control[hidden]{display:none}
+.app.in-water .vignette{background:linear-gradient(180deg,#0d244a8c 0%,#7bcef020 50%,#1e98c090 100%)}
+.app.wrong-guess:after{content:"";position:absolute;z-index:24;inset:0;pointer-events:none;background:#ff3e4a77;animation:wrong-flash .38s ease-out forwards}
+.app.wrong-guess .attack-control{animation:wrong-shake .34s ease-in-out}
+@keyframes wrong-flash{from{opacity:1}to{opacity:0}}
+@keyframes wrong-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-8px)}50%{transform:translateX(7px)}75%{transform:translateX(-4px)}}
+.strike-badge:empty{display:none}.strike-badge{position:absolute;top:-7px;right:-8px;min-width:31px;padding:3px 5px;border:2px solid #fff;border-radius:10px;background:#db4055;color:white;font:900 15px 'Barlow Condensed',sans-serif;line-height:1;box-shadow:0 2px 5px #10203b99}
+.type-trigger{position:relative}.strike-meter{margin:1px 0 6px;padding:3px 6px;border:1px solid #a6d6dc;border-radius:5px;background:#183c57;color:#aeeaff;text-align:center;font:900 14px 'Barlow Condensed',sans-serif;letter-spacing:.05em}.strike-meter.danger{border-color:#ffc78d;background:#693445;color:#ffe3aa}
 .right-actions{display:flex;flex-direction:column;align-items:center;gap:7px;pointer-events:auto}
 .round-action,.type-trigger{display:flex;flex-direction:column;align-items:center;justify-content:center;width:62px;height:62px;border:3px solid #dcecf1;border-radius:50%;background:#1c2f4bac;color:#fff;font-family:'Barlow Condensed',sans-serif;font-size:30px;font-weight:900;line-height:.9;text-shadow:0 2px #10223c;box-shadow:0 3px 8px #081a3299}
 .round-action span,.type-trigger span{margin-top:5px;font-size:13px;letter-spacing:.02em}.type-trigger{width:77px;height:77px;border-color:#ffe47f;box-shadow:0 0 0 4px #e6a53c77,0 3px 8px #081a32b8;background:#25314edb;font-size:32px}.type-trigger span{font-size:14px}
