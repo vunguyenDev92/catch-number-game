@@ -4,9 +4,6 @@ const $ = id => document.getElementById(id);
 const sceneHost = $('scene3d');
 const overlay = $('overlay');
 const answerText = $('answerText');
-const targetCard = $('targetCard');
-const targetName = $('targetName');
-const targetDistance = $('targetDistance');
 const feedbackEl = $('feedback');
 const joystick = $('joystick');
 const joystickKnob = $('joystickKnob');
@@ -85,7 +82,7 @@ const pickupSpawns = [
   {id:'binocular-3',type:'binocular',x:36,z:14},{id:'binocular-4',type:'binocular',x:-4,z:-6},
   {id:'binocular-5',type:'binocular',x:21,z:-37},{id:'binocular-6',type:'binocular',x:-34,z:-20},
 ];
-let lastMapDraw = 0, lastTargetDraw = 0;
+let lastMapDraw = 0;
 let navigation = null;
 
 const materialCache=new Map();
@@ -230,19 +227,27 @@ function changeNumber(avatar, number) {
 function setupHands(team){
   if(handRig)camera.remove(handRig.root);
   const root=new THREE.Group(),sleeve=team==='blue'?materials.blue:materials.red;
+  const cuff=mat(team==='blue'?0xc9e8ff:0xffd2c8),skinShade=mat(0xc99070);
   const left=new THREE.Group(),right=new THREE.Group();
-  left.position.set(-.4,-.65,-1.65);right.position.set(.4,-.65,-1.65);
-  left.rotation.z=-.16;right.rotation.z=.16;
-  box(.16,.45,.22,sleeve,0,-.02,0,left);
-  box(.18,.18,.22,materials.skin,0,-.35,0,left);
-  box(.16,.45,.22,sleeve,0,-.02,0,right);
-  box(.18,.18,.22,materials.skin,0,-.35,0,right);
+  for(const [arm,side] of [[left,-1],[right,1]]){
+    arm.position.set(side*.52,-1.04,-1.25);
+    arm.rotation.z=side*.28;
+    box(.36,.64,.46,sleeve,0,.27,0,arm);
+    box(.38,.12,.47,cuff,0,.62,-.015,arm);
+    box(.40,.34,.44,materials.skin,0,.83,-.055,arm);
+    for(let finger=0;finger<4;finger++)box(.075,.13,.025,skinShade,-.135+finger*.09,.78,.17,arm);
+    box(.16,.19,.30,materials.skin,-side*.25,.78,-.025,arm);
+  }
   root.add(left,right);camera.add(root);handRig={root,left,right};positionHands();
 }
 function positionHands(){
   if(!handRig||!camera)return;
-  const offset=Math.max(.39,Math.min(.8,.3+camera.aspect*.2));
+  const offset=Math.max(.32,Math.min(.78,.26+camera.aspect*.2));
   handRig.left.position.x=-offset;handRig.right.position.x=offset;
+  handRig.baseY=camera.aspect<1?-.9:-1.04;
+  handRig.left.position.y=handRig.baseY;handRig.right.position.y=handRig.baseY;
+  const scale=Math.max(.53,Math.min(.84,.43+camera.aspect*.22));
+  handRig.left.scale.setScalar(scale);handRig.right.scale.setScalar(scale);
 }
 const pickupTextures = {};
 function createPickupVisual(item){
@@ -1076,22 +1081,6 @@ function drawMinimap(){
     c.strokeStyle='#17304d';c.lineWidth=1;c.stroke();
   }
 }
-function drawTarget(){
-  if(!session||matchEnded){targetCard.classList.remove('ready');return;}
-  const enemy=[...players.values()].filter(p=>p.id!==session.id&&p.team!==session.team&&p.alive&&!p.hidden)
-    .map(p=>({...p,distance:Math.hypot(p.x-session.x,p.z-session.z)}))
-    .filter(p=>{
-      if(p.distance>(binocularActive?30:18))return false;
-      if(!faceVisibleToViewer(p,session.x,session.z))return false;
-      const point=new THREE.Vector3(p.x,groundSurfaceHeight(p.x,p.z)+2.25,p.z).project(camera);
-      if(point.z<=-1||point.z>=1||Math.abs(point.x)>.88||Math.abs(point.y)>.9)return false;
-      return hasSightLine(session.x,session.z,p.x,p.z);
-    }).sort((a,b)=>a.distance-b.distance)[0];
-  if(!enemy){targetName.textContent='CHƯA PHÁT HIỆN';targetDistance.textContent='Đi tìm và nhìn về phía đối thủ';targetCard.classList.remove('ready');return;}
-  targetName.textContent=enemy.name;
-  targetDistance.textContent=`${enemy.distance.toFixed(1)}m · GHI NHỚ SỐ`;
-  targetCard.classList.add('ready');
-}
 function frame(time){
   const dt=Math.min((time-lastFrame)/1000,.05);lastFrame=time;
   if(windmillRotor)windmillRotor.rotation.z+=dt*.38;
@@ -1145,10 +1134,11 @@ function frame(time){
     camera.rotateZ(moving?Math.sin(localAvatar.walk*.5)*.013+Math.max(-.025,Math.min(.025,strafe*.018)):0);
     if(handRig){
       handRig.root.visible=myAlive;
-      handRig.left.rotation.x=moving?Math.sin(localAvatar.walk)*.42:-.08;
-      handRig.right.rotation.x=moving?-Math.sin(localAvatar.walk)*.42:-.08;
-      handRig.left.position.y=-.65+(airborne?-.1:Math.sin(localAvatar.walk)*.035);
-      handRig.right.position.y=-.65+(airborne?-.1:-Math.sin(localAvatar.walk)*.035);
+      const handSwing=moving?Math.sin(localAvatar.walk)*(sprinting?.22:.14):0;
+      handRig.left.rotation.x=-.05+handSwing;
+      handRig.right.rotation.x=-.05-handSwing;
+      handRig.left.position.y=handRig.baseY+(airborne?-.08:handSwing*.12);
+      handRig.right.position.y=handRig.baseY+(airborne?-.08:-handSwing*.12);
     }
     const targetFov=binocularActive?27:sprinting?75:68;
     if(Math.abs(camera.fov-targetFov)>.05){camera.fov+=(targetFov-camera.fov)*Math.min(1,dt*6);camera.updateProjectionMatrix();}
@@ -1180,7 +1170,6 @@ function frame(time){
   animatePickups(time);
   collectNearbyPickup(time);
   if(time-lastMapDraw>150){drawMinimap();lastMapDraw=time;}
-  if(time-lastTargetDraw>180){drawTarget();lastTargetDraw=time;}
   renderer.render(scene,camera);
   requestAnimationFrame(frame);
 }
