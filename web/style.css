@@ -44,5 +44,8 @@
 .view-reticle:before,.view-reticle:after{content:"";position:absolute;background:#fff7db;box-shadow:0 1px 2px #173451,0 0 3px #173451}
 .view-reticle:before{width:6px;height:2px;left:0;top:14px;box-shadow:22px 0 #fff7db,0 1px 2px #173451}
 .view-reticle:after{width:2px;height:6px;left:14px;top:0;box-shadow:0 22px #fff7db,0 1px 2px #173451}
+.hotbar button{position:relative}
+.hotbar button.locked{filter:grayscale(1);opacity:.58;border-color:#8093a0;background:#1b2939c9}
+.hotbar button.locked:after{content:"🔒";position:absolute;top:-3px;right:-3px;display:grid;place-items:center;width:21px;height:21px;border-radius:50%;background:#1a2639;color:#fff5d5;font:13px system-ui,sans-serif}
 .photo-card img{aspect-ratio:1;object-fit:contain;max-height:calc(100dvh - 210px)}
 .vignette{background:linear-gradient(180deg,#1a3d6230 0%,transparent 24%,transparent 78%,#122b4554 100%)}

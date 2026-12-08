@@ -5,6 +5,12 @@ const now = () => Date.now();
 const codeChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), n => codeChars[n % codeChars.length]).join('');
 const randomNumber = () => 100 + Math.floor(Math.random() * 900);
+const uniqueNumber = players => {
+  const used = new Set(players.map(player => player.number));
+  let number = randomNumber();
+  while (used.has(number)) number = 100 + (number - 99) % 900;
+  return number;
+};
 const cleanName = value => String(value || 'Người chơi').trim().slice(0, 18).replace(/[<>]/g, '') || 'Người chơi';
 const clamp = (n, min, max) => Math.max(min, Math.min(max, Number(n) || 0));
 const matchDuration = 300000;
@@ -16,6 +22,14 @@ const spawnPads = {
   blue: [{x:0,z:37},{x:-36,z:35},{x:36,z:35},{x:-20,z:15},{x:20,z:15},{x:0,z:10}],
   red: [{x:-36,z:-37},{x:36,z:-37},{x:0,z:-18},{x:-23,z:-18},{x:23,z:-18},{x:-39,z:-8}],
 };
+const pickupSpawns = [
+  {id:'camera-1',type:'camera',x:-8,z:35},{id:'camera-2',type:'camera',x:25,z:28},
+  {id:'camera-3',type:'camera',x:-35,z:22},{id:'camera-4',type:'camera',x:3,z:7},
+  {id:'camera-5',type:'camera',x:29,z:-12},{id:'camera-6',type:'camera',x:-27,z:-27},
+  {id:'binocular-1',type:'binocular',x:5,z:40},{id:'binocular-2',type:'binocular',x:-25,z:8},
+  {id:'binocular-3',type:'binocular',x:36,z:14},{id:'binocular-4',type:'binocular',x:-4,z:-6},
+  {id:'binocular-5',type:'binocular',x:21,z:-37},{id:'binocular-6',type:'binocular',x:-34,z:-20},
+];
 const insideHouse = (x,z) => houses.some(h => Math.abs(x-h.x)<2.15 && Math.abs(z-h.z)<1.9);
 function chooseSpawn(team, players) {
   return spawnPads[team].map((pad,index) => {
@@ -36,6 +50,9 @@ async function createRoom(db, body) {
   }
   const t = now();
   await db.prepare('INSERT INTO rooms (code, created_at) VALUES (?, ?)').bind(code, t).run();
+  for (const item of pickupSpawns) {
+    await db.prepare('INSERT INTO room_pickups (room_code, item_id, type, x, z) VALUES (?, ?, ?, ?, ?)').bind(code,item.id,item.type,item.x,item.z).run();
+  }
   return joinRoom(db, { ...body, code });
 }
 
@@ -45,14 +62,14 @@ async function joinRoom(db, body) {
   const room = await db.prepare(roomQuery).bind(code).first();
   if (!room) return error('Không tìm thấy phòng.');
   if (room.started_at && now() - room.started_at > matchDuration) return error('Trận đấu đã kết thúc. Hãy tạo phòng mới.');
-  const active = await db.prepare('SELECT team, x, z FROM players WHERE room_code = ? AND last_seen > ?').bind(code, now() - 15000).all();
+  const active = await db.prepare('SELECT team, x, z, number FROM players WHERE room_code = ? AND last_seen > ?').bind(code, now() - 15000).all();
   const currentPlayers = active.results || [];
   const teams = {blue:currentPlayers.filter(p=>p.team==='blue').length,red:currentPlayers.filter(p=>p.team==='red').length};
   if ((teams.blue || 0) + (teams.red || 0) >= 12) return error('Phòng đã đủ 12 người.');
   const team = (teams.blue || 0) <= (teams.red || 0) ? 'blue' : 'red';
   const id = crypto.randomUUID(), token = crypto.randomUUID();
   const {x,z} = chooseSpawn(team,currentPlayers);
-  const number = randomNumber();
+  const number = uniqueNumber(currentPlayers);
   const t = now();
   await db.prepare('INSERT INTO players (id, room_code, token, name, team, x, z, rot, number, alive, dead_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)').bind(id, code, token, cleanName(body.name), team, x, z, team === 'blue' ? Math.PI : 0, number, t).run();
   const total = (teams.blue || 0) + (teams.red || 0) + 1;
@@ -71,8 +88,9 @@ async function sync(db, body) {
   const t = now();
   let x = me.x, z = me.z, rot = me.rot, alive = me.alive, deadAt = me.dead_at, number = me.number, hidden = 0;
   if (!alive && t - deadAt >= 3500) {
-    alive = 1; deadAt = 0; number = randomNumber();
-    const active = await db.prepare('SELECT team, x, z FROM players WHERE room_code = ? AND id != ? AND alive = 1 AND last_seen > ?').bind(me.room_code, me.id, t - 12000).all();
+    alive = 1; deadAt = 0;
+    const active = await db.prepare('SELECT team, x, z, number FROM players WHERE room_code = ? AND id != ? AND alive = 1 AND last_seen > ?').bind(me.room_code, me.id, t - 12000).all();
+    number = uniqueNumber(active.results || []);
     ({x,z} = chooseSpawn(me.team, active.results || []));
   } else if (alive) {
     const nx = clamp(body.x, -46.5, 46.5), nz = clamp(body.z, -46.5, 46.5);
@@ -84,17 +102,29 @@ async function sync(db, body) {
   await db.prepare('UPDATE players SET x = ?, z = ?, rot = ?, alive = ?, hidden = ?, dead_at = ?, number = ?, last_seen = ? WHERE id = ?').bind(x, z, rot, alive, hidden, deadAt, number, t, me.id).run();
   const room = await db.prepare(roomQuery).bind(me.room_code).first();
   const list = await db.prepare('SELECT id, name, team, x, z, rot, number, alive, hidden, dead_at FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
-  return json({ room: { code: room.code, blue: room.blue_score, red: room.red_score, startedAt: room.started_at, remaining: room.started_at ? Math.max(0, matchDuration - (t - room.started_at)) : matchDuration }, players: list.results || [], serverTime: t });
+  const pickups = await db.prepare('SELECT item_id AS id, type, x, z, available_at AS availableAt FROM room_pickups WHERE room_code = ?').bind(me.room_code).all();
+  return json({ room: { code: room.code, blue: room.blue_score, red: room.red_score, startedAt: room.started_at, remaining: room.started_at ? Math.max(0, matchDuration - (t - room.started_at)) : matchDuration }, players: list.results || [], pickups: pickups.results || [], serverTime: t });
+}
+
+async function pickup(db, body) {
+  const me = await authenticated(db, body);
+  if (!me || !me.alive) return error('Bạn chưa thể nhặt vật phẩm.', 401);
+  const item = await db.prepare('SELECT item_id, type, x, z, available_at FROM room_pickups WHERE room_code = ? AND item_id = ?').bind(me.room_code, String(body.itemId || '')).first();
+  if (!item || item.available_at > now()) return error('Vật phẩm chưa xuất hiện.');
+  if (Math.hypot(me.x - item.x, me.z - item.z) > 2.5) return error('Hãy đi lại gần vật phẩm.');
+  const t = now();
+  const result = await db.prepare('UPDATE room_pickups SET available_at = ? WHERE room_code = ? AND item_id = ? AND available_at <= ?').bind(t + 30000, me.room_code, item.item_id, t).run();
+  if (!result.meta?.changes) return error('Vật phẩm vừa được người khác nhặt.');
+  return json({ itemId: item.item_id, type: item.type, availableAt: t + 30000 });
 }
 
 async function attack(db, body) {
   const me = await authenticated(db, body);
   if (!me || !me.alive) return error('Bạn chưa thể tấn công.', 401);
-  const target = await db.prepare('SELECT id, team, x, z, number, alive, hidden, last_seen FROM players WHERE id = ? AND room_code = ?').bind(String(body.targetId || ''), me.room_code).first();
-  if (!target || target.team === me.team || !target.alive || now() - target.last_seen > 12000) return error('Đối thủ không còn ở đây.');
-  if (target.hidden) return error('Đối thủ đang ẩn nấp.');
-  if (Math.hypot(me.x - target.x, me.z - target.z) > 8) return error('Đối thủ ở quá xa.');
-  if (Number(body.number) !== target.number) return error('Sai số trên trán.');
+  const number = Number(body.number);
+  if (!Number.isInteger(number) || number < 100 || number > 999) return error('Nhập đúng ba chữ số trên trán.');
+  const target = await db.prepare('SELECT id, team, number FROM players WHERE room_code = ? AND number = ? AND team != ? AND alive = 1 AND hidden = 0 AND last_seen > ? LIMIT 1').bind(me.room_code, number, me.team, now() - 12000).first();
+  if (!target) return error('Sai số hoặc đối thủ đang ẩn nấp.');
   const room = await db.prepare(roomQuery).bind(me.room_code).first();
   if (!room.started_at || now() - room.started_at > matchDuration || room.blue_score >= scoreToWin || room.red_score >= scoreToWin) return error('Trận đấu chưa bắt đầu hoặc đã kết thúc.');
   const result = await db.prepare('UPDATE players SET alive = 0, dead_at = ? WHERE id = ? AND alive = 1 AND number = ?').bind(now(), target.id, target.number).run();
@@ -117,6 +147,7 @@ export default {
         if (path === '/api/join') return await joinRoom(env.DB, body);
         if (path === '/api/sync') return await sync(env.DB, body);
         if (path === '/api/attack') return await attack(env.DB, body);
+        if (path === '/api/pickup') return await pickup(env.DB, body);
         return error('Không tìm thấy API.', 404);
       } catch (cause) {
         console.error('game API', cause);

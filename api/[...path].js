@@ -1,5 +1,5 @@
 const roomServer = 'https://catch-number-arena-vuchinsu.trantran972.chatgpt.site';
-const allowedPaths = new Set(['create', 'join', 'sync', 'attack']);
+const allowedPaths = new Set(['create', 'join', 'sync', 'attack', 'pickup']);
 
 export default async function handler(request, response) {
   const path = new URL(request.url, 'https://catch-number-game.vercel.app').pathname.slice('/api/'.length);
