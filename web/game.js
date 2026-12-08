@@ -20,6 +20,7 @@ const flagVisuals = {};
 let typed = '', joyX = 0, joyY = 0, pointerId = null;
 let syncing = false, lastSync = 0, serverRemaining = matchDuration, lastFrame = performance.now();
 let matchEnded = false, myAlive = true, hintDismissed = false;
+let killerViewId = null, deathStartedAt = -Infinity;
 let wrongAttempts = 0;
 let binocularActive = false, sprintActive = false, paused = false, jumpStarted = -1000, lastPhotoAt = 0;
 const sprintPointers = new Set();
@@ -79,7 +80,7 @@ function terrainHeight(x,z){
   return Math.round(Math.max(0,height*open)*2.5)/2.5;
 }
 const pickupSpawns = [
-  {id:'camera-1',type:'camera',x:-8,z:35},{id:'camera-2',type:'camera',x:25,z:28},
+  {id:'camera-1',type:'camera',x:-4,z:36},{id:'camera-2',type:'camera',x:25,z:28},
   {id:'camera-3',type:'camera',x:-35,z:22},{id:'camera-4',type:'camera',x:3,z:7},
   {id:'camera-5',type:'camera',x:29,z:-12},{id:'camera-6',type:'camera',x:-27,z:-27},
   {id:'binocular-1',type:'binocular',x:5,z:40},{id:'binocular-2',type:'binocular',x:-25,z:8},
@@ -257,6 +258,7 @@ function updateInventoryUI(){
     button.classList.toggle('locked',!inventory[type]);
     button.setAttribute('aria-label',inventory[type]?(type==='camera'?'Chụp khuôn mặt đối thủ':'Dùng ống nhòm'):(type==='camera'?'Tìm và nhặt máy ảnh trên bản đồ':'Tìm và nhặt ống nhòm trên bản đồ'));
   }
+  $('quickCamera').hidden=!inventory.camera;
 }
 function animatePickups(time){
   const currentTime=Date.now()+serverClockOffset;
@@ -279,7 +281,7 @@ async function collectNearbyPickup(time){
   const currentTime=Date.now()+serverClockOffset;
   const item=[...pickupItems.values()].find(row=>{
     const visual=pickupVisuals.get(row.id);
-    return !inventory[row.type]&&row.availableAt<=currentTime&&visual&&time-visual.dropStarted>1000&&time>=visual.retryAt&&Math.hypot(session.x-row.x,session.z-row.z)<1.65;
+    return !inventory[row.type]&&row.availableAt<=currentTime&&visual&&time-visual.dropStarted>600&&time>=visual.retryAt&&Math.hypot(session.x-row.x,session.z-row.z)<2.3;
   });
   if(!item)return;
   pickupPending=true;
@@ -289,7 +291,7 @@ async function collectNearbyPickup(time){
       item.availableAt=result.availableAt;
     }else item.availableAt=Date.now()+30000;
     inventory[item.type]=true;updateInventoryUI();
-    showFeedback(item.type==='camera'?'ĐÃ NHẶT MÁY ẢNH!':'ĐÃ NHẶT ỐNG NHÒM!');
+    showFeedback(item.type==='camera'?'ĐÃ NHẶT MÁY ẢNH · NHẤN CHỤP BÊN PHẢI':'ĐÃ NHẶT ỐNG NHÒM!');
   }catch{
     const visual=pickupVisuals.get(item.id);if(visual)visual.retryAt=time+1200;
   }finally{pickupPending=false;}
@@ -699,7 +701,7 @@ async function api(path,payload){const response=await fetch(`/api/${path}`,{meth
 function updateFlagState(flags,started){
   flagStates=flags;
   const panel=$('ctfObjective');
-  panel.hidden=!session||session.rule!=='ctf'||!started||!flags;
+  panel.hidden=!session||!myAlive||session.rule!=='ctf'||!started||!flags;
   if(panel.hidden)return;
   const own=session.team,enemy=own==='blue'?'red':'blue';
   const ownFlag=flags[own],enemyFlag=flags[enemy];
@@ -711,9 +713,9 @@ function updateFlagState(flags,started){
   panel.classList.toggle('carrying',enemyFlag.carrierId===session.id);
   panel.classList.toggle('defend',!ownFlag.home&&enemyFlag.carrierId!==session.id);
   if(enemyFlag.carrierId===session.id){$('ctfTitle').textContent='⚑ BẠN ĐANG MANG CỜ';$('ctfDetail').textContent=ownFlag.home?'Chạy về cờ nhà để ghi điểm':'Cờ nhà chưa về · bảo vệ lá cờ';}
-  else if(!ownFlag.home){$('ctfTitle').textContent='⚠ CỜ NHÀ BỊ CƯỚP';$('ctfDetail').textContent=ownFlag.carrierId?'Hạ người mang cờ địch':'Chạm cờ rơi để trả về';}
+  else if(!ownFlag.home){$('ctfTitle').textContent='⚠ CỜ NHÀ BỊ CƯỚP';$('ctfDetail').textContent=ownFlag.carrierId?'Nhập số hạ người mang cờ':'Chạm cờ rơi để trả về';}
   else if(enemyFlag.carrierId){$('ctfTitle').textContent='⚑ ĐỒNG ĐỘI MANG CỜ';$('ctfDetail').textContent='Bảo vệ người mang cờ';}
-  else{$('ctfTitle').textContent=`⚑ CƯỚP CỜ ${enemy==='red'?'ĐỎ':'XANH'}`;$('ctfDetail').textContent='Mang về cờ nhà · 3 điểm thắng';}
+  else{$('ctfTitle').textContent=`⚑ CƯỚP CỜ ${enemy==='red'?'ĐỎ':'XANH'}`;$('ctfDetail').textContent='Mang về nhà · nhập số hạ địch';}
 }
 function updateFlagVisuals(time){
   for(const team of ['blue','red']){
@@ -750,6 +752,17 @@ function updateHud(state){
   const goal=session.rule==='ctf'?capturesToWin:scoreToWin;
   if(state.room.blue>=goal||state.room.red>=goal||state.room.remaining<=0)finishMatch(state.room);
 }
+function showDeath(killerId,killerName,deadAt){
+  const entering=$('respawn').hidden;
+  killerViewId=killerId||null;
+  $('killcamLabel').textContent=killerViewId?'ĐANG XEM NGƯỜI HẠ BẠN':'BẠN ĐÃ BỊ HẠ';
+  $('killerName').textContent=killerName||(killerViewId?'Đối thủ':'Tự nhập sai 3 lần');
+  if(deadAt)deathStartedAt=deadAt>1e12?performance.now()-Math.max(0,Date.now()+serverClockOffset-deadAt):deadAt;
+  else if(entering)deathStartedAt=performance.now();
+  $('respawn').hidden=false;
+  if(entering){$('ctfObjective').hidden=true;setTypeOpen(false);setToolsOpen(false);$('photoPanel').hidden=true;$('pausePanel').hidden=true;paused=false;}
+}
+function clearDeath(){killerViewId=null;deathStartedAt=-Infinity;$('respawn').hidden=true;}
 function syncPlayers(rows){
   const seen=new Set();
   for(const row of rows){
@@ -757,10 +770,10 @@ function syncPlayers(rows){
     if(row.id===session.id){
       if(!localAvatar)continue;
       if(myAlive!==Boolean(row.alive)){
-        myAlive=Boolean(row.alive);$('respawn').hidden=myAlive;
-        if(myAlive){session.x=row.x;session.z=row.z;snapCamera();setWrongAttempts(0);showFeedback('ĐÃ HỒI SINH!');}
-        else showFeedback('BẠN BỊ HẠ GỤC!');
+        myAlive=Boolean(row.alive);
+        if(myAlive){clearDeath();session.x=row.x;session.z=row.z;snapCamera();setWrongAttempts(0);showFeedback('ĐÃ HỒI SINH!');}
       }
+      if(!row.alive)showDeath(row.killer_id,row.killer_name,row.dead_at);
       if(session.mode==='online')setWrongAttempts(row.wrong_attempts||0);
       if(Math.hypot(session.x-row.x,session.z-row.z)>3){session.x=row.x;session.z=row.z;snapCamera();}
       session.number=row.number;
@@ -772,7 +785,7 @@ function syncPlayers(rows){
     let avatar=remoteAvatars.get(row.id);
     if(!avatar){avatar=createAvatar(row.team,row.name,row.number);avatar.root.position.set(row.x,groundSurfaceHeight(row.x,row.z),row.z);remoteAvatars.set(row.id,avatar);}
     avatar.destX=row.x;avatar.destZ=row.z;avatar.destRot=row.rot;
-    avatar.root.visible=Boolean(row.alive)&&!(row.hidden&&row.team!==session.team)&&Math.hypot(row.x-session.x,row.z-session.z)<=(binocularActive?30:18);changeNumber(avatar,row.number);
+    avatar.root.visible=Boolean(row.alive)&&((!myAlive&&row.id===killerViewId)||(!(row.hidden&&row.team!==session.team)&&Math.hypot(row.x-session.x,row.z-session.z)<=(binocularActive?45:inventory.camera?30:18)));changeNumber(avatar,row.number);
   }
   for(const [id,avatar] of remoteAvatars)if(!seen.has(id)){scene.remove(avatar.root);remoteAvatars.delete(id);players.delete(id);}
 }
@@ -856,8 +869,8 @@ function advanceBots(dt,time){
     touchBotFlag(player,time);
   }
   if(!player.alive&&time-player.dead_at>=3500){
-    player.alive=1;player.dead_at=0;player.number=botNumber();player.wrong_attempts=0;setWrongAttempts(0);
-    session.x=spawnPads.blue[0].x;session.z=spawnPads.blue[0].z;snapCamera();myAlive=true;$('respawn').hidden=true;
+    player.alive=1;player.dead_at=0;player.killer_id=null;player.killer_name=null;player.number=botNumber();player.wrong_attempts=0;setWrongAttempts(0);
+    session.x=spawnPads.blue[0].x;session.z=spawnPads.blue[0].z;snapCamera();myAlive=true;clearDeath();
     localAvatar.root.visible=true;changeNumber(localAvatar,player.number);showFeedback('ĐÃ HỒI SINH!');
   }
   for(const bot of botMatch.bots){
@@ -895,10 +908,10 @@ function advanceBots(dt,time){
       }
     }
     if(target&&Math.hypot(target.x-bot.x,target.z-bot.z)<=2.5&&bot.cooldown<=0){
-      target.alive=0;target.dead_at=time;
+      target.alive=0;target.dead_at=time;target.killer_id=bot.id;target.killer_name=bot.name;
       if(botMatch.rule==='ctf')dropBotFlag(target,time);else botMatch[bot.team]++;
       bot.cooldown=12+Math.random()*4;
-      if(target.id===session.id){myAlive=false;$('respawn').hidden=false;localAvatar.root.visible=false;showFeedback('BẠN BỊ HẠ GỤC!');}
+      if(target.id===session.id){myAlive=false;showDeath(bot.id,bot.name,time);localAvatar.root.visible=false;}
       else{const avatar=remoteAvatars.get(target.id);if(avatar)avatar.root.visible=false;}
     }
     if(botMatch.rule==='ctf')touchBotFlag(bot,time);
@@ -949,7 +962,7 @@ async function attack(){
       if(!nearestEnemy()){showFeedback('CHƯA CÓ ĐỐI THỦ ĐỂ ĐOÁN');return;}
       setWrongAttempts(wrongAttempts+1);players.get(session.id).wrong_attempts=wrongAttempts;
       const eliminated=wrongAttempts>=3;wrongGuessFeedback(eliminated);
-      if(eliminated){const player=players.get(session.id);player.alive=0;player.dead_at=performance.now();dropBotFlag(player,player.dead_at);myAlive=false;$('respawn').hidden=false;setTypeOpen(false);showFeedback('SAI 3 LẦN · BẠN ĐÃ BỊ HẠ!');}
+      if(eliminated){const player=players.get(session.id);player.alive=0;player.dead_at=performance.now();player.killer_id=null;player.killer_name='Tự nhập sai 3 lần';dropBotFlag(player,player.dead_at);myAlive=false;showDeath(null,player.killer_name,player.dead_at);}
       else showFeedback(`SAI SỐ · CÒN ${3-wrongAttempts} LẦN THỬ`);
       return;
     }
@@ -962,7 +975,7 @@ async function attack(){
   try{const result=await api('attack',{code:session.code,id:session.id,token:session.token,number});setWrongAttempts(result.wrongAttempts);showFeedback(result.scoreAdded?'HẠ GỤC! +1 CHO ĐỘI':'HẠ GỤC ĐỐI THỦ!');setTypeOpen(false);syncLoop();}
   catch(err){
     if(Number.isInteger(err.wrongAttempts)){setWrongAttempts(err.wrongAttempts);wrongGuessFeedback(err.selfEliminated);}
-    if(err.selfEliminated){myAlive=false;$('respawn').hidden=false;setTypeOpen(false);}
+    if(err.selfEliminated){myAlive=false;showDeath(null,'Tự nhập sai 3 lần');}
     showFeedback(err.message||'CHƯA HẠ ĐƯỢC ĐỐI THỦ');
   }
 }
@@ -1034,15 +1047,15 @@ function takePhoto(){
   if(!session||!myAlive)return;
   if(!inventory.camera){showFeedback('TÌM VÀ NHẶT MÁY ẢNH TRÊN BẢN ĐỒ');return;}
   setToolsOpen(false);
-  if(performance.now()-lastPhotoAt<1400){showFeedback('MÁY ẢNH ĐANG SẴN SÀNG LẠI');return;}
+  if(performance.now()-lastPhotoAt<800){showFeedback('MÁY ẢNH ĐANG SẴN SÀNG LẠI');return;}
   const candidates=[...players.values()].filter(p=>p.id!==session.id&&p.alive&&!(p.hidden&&p.team!==session.team))
     .map(p=>{
       const point=new THREE.Vector3(p.x,groundSurfaceHeight(p.x,p.z)+2.3,p.z).project(camera);
       return {p,point,distance:Math.hypot(p.x-session.x,p.z-session.z)};
-    }).filter(item=>item.distance<=(binocularActive?26:16)&&item.point.z<1&&item.point.z>-1&&Math.abs(item.point.x)<.64&&Math.abs(item.point.y)<.56&&faceVisibleToViewer(item.p,session.x,session.z)&&hasSightLine(session.x,session.z,item.p.x,item.p.z))
+    }).filter(item=>item.distance<=(binocularActive?45:30)&&item.point.z<1&&item.point.z>-1&&Math.abs(item.point.x)<.92&&Math.abs(item.point.y)<.82&&faceVisibleToViewer(item.p,session.x,session.z)&&hasSightLine(session.x,session.z,item.p.x,item.p.z))
     .sort((a,b)=>(Math.abs(a.point.x)+Math.abs(a.point.y)*.7+a.distance*.006)-(Math.abs(b.point.x)+Math.abs(b.point.y)*.7+b.distance*.006));
   const target=candidates[0];
-  if(!target){showFeedback('HƯỚNG MÁY ẢNH VỀ KHUÔN MẶT!');return;}
+  if(!target){showFeedback('NHÌN VỀ MẶT NHÂN VẬT RỒI NHẤN CHỤP');return;}
   renderer.render(scene,camera);
   const source=renderer.domElement;
   const px=(target.point.x*.5+.5)*source.width,py=(-target.point.y*.5+.5)*source.height;
@@ -1050,22 +1063,24 @@ function takePhoto(){
   const headTop=new THREE.Vector3(target.p.x,targetY+2.78,target.p.z).project(camera);
   const headBottom=new THREE.Vector3(target.p.x,targetY+1.83,target.p.z).project(camera);
   const headPixels=Math.abs(headTop.y-headBottom.y)*source.height/2;
-  const size=Math.max(55,Math.min(190,headPixels*1.85));
+  const size=Math.max(64,Math.min(220,headPixels*1.85));
   const photoCanvas=document.createElement('canvas');photoCanvas.width=320;photoCanvas.height=320;
   const context=photoCanvas.getContext('2d');
-  context.drawImage(source,px-size/2,py-size*.44,size,size,0,0,320,320);
+  context.drawImage(source,Math.max(0,Math.min(source.width-size,px-size/2)),Math.max(0,Math.min(source.height-size,py-size*.44)),size,size,0,0,320,320);
   context.fillStyle='#10233acc';context.fillRect(0,276,320,44);
   context.fillStyle='#fff';context.font='bold 23px Arial';context.fillText(target.p.name,14,305,292);
   const src=photoCanvas.toDataURL('image/png');
   photos.push({src,name:target.p.name});
   if(photos.length>12)photos.shift();
   lastPhotoAt=performance.now();$('photoCount').textContent=`ẢNH ${photos.length}`;
-  showPhoto(photos.length-1);$('photoPanel').hidden=false;
-  if(session.mode==='bot')paused=true;
-  showFeedback('ĐÃ CHỤP KHUÔN MẶT!');
+  $('app').classList.remove('camera-flash');void $('app').offsetWidth;$('app').classList.add('camera-flash');
+  setTimeout(()=>$('app').classList.remove('camera-flash'),300);
+  if(navigator.vibrate)navigator.vibrate(25);
+  showFeedback('ĐÃ CHỤP! XEM TRONG ALBUM');
 }
 function resetTools(){
   binocularActive=false;sprintActive=false;paused=false;
+  clearDeath();
   sprintPointers.clear();$('sprintButton').classList.remove('active');$('jumpButton').classList.remove('active');flagStates=null;previousFlagStates=null;$('ctfObjective').hidden=true;
   wasInWater=false;$('app').classList.remove('in-water','wrong-guess');
   inventory.camera=false;inventory.binocular=false;updateInventoryUI();clearPickups();
@@ -1087,6 +1102,7 @@ $('typeTrigger').addEventListener('click',()=>setTypeOpen($('attackControl').hid
 $('toolsTrigger').addEventListener('click',()=>setToolsOpen($('hotbar').hidden));
 $('closeTypeButton').addEventListener('click',()=>setTypeOpen(false));
 $('cameraButton').addEventListener('click',takePhoto);
+$('quickCamera').addEventListener('click',takePhoto);
 $('binocularButton').addEventListener('click',toggleBinocular);
 $('hideButton').addEventListener('click',toggleHide);
 $('albumButton').addEventListener('click',()=>{if(!photos.length){showFeedback('CHƯA CÓ ẢNH · DÙNG MÁY ẢNH');return;}showPhoto(photos.length-1);$('photoPanel').hidden=false;if(session?.mode==='bot')paused=true;});
@@ -1162,7 +1178,7 @@ function drawMinimap(){
   }
   for(const p of players.values()){
     if(!p.alive||(p.hidden&&p.team!==session?.team))continue;
-    if(p.id!==session?.id&&Math.hypot(p.x-session.x,p.z-session.z)>(binocularActive?30:18))continue;
+    if(p.id!==session?.id&&Math.hypot(p.x-session.x,p.z-session.z)>(binocularActive?45:inventory.camera?30:18))continue;
     c.beginPath();c.arc(toX(p.x),toZ(p.z),p.id===session?.id?4:3,0,Math.PI*2);
     c.fillStyle=p.id===session?.id?'#ffeb74':p.team==='blue'?'#59c7ff':'#ff8780';c.fill();
     c.strokeStyle='#17304d';c.lineWidth=1;c.stroke();
@@ -1231,7 +1247,7 @@ function frame(time){
     const row=players.get(id);
     if(session&&row){
       const distance=Math.hypot(session.x-row.x,session.z-row.z);
-      avatar.root.visible=Boolean(row.alive)&&!(row.hidden&&row.team!==session.team)&&distance<=(binocularActive?30:18);
+      avatar.root.visible=Boolean(row.alive)&&((!myAlive&&id===killerViewId)||(!(row.hidden&&row.team!==session.team)&&distance<=(binocularActive?45:inventory.camera?30:18)));
     }
     if(avatar.destX!==undefined){
       const beforeX=avatar.root.position.x,beforeZ=avatar.root.position.z;
@@ -1246,6 +1262,17 @@ function frame(time){
       const swing=Math.sin(avatar.walk)*.54;
       avatar.leftLeg.rotation.x=swing;avatar.rightLeg.rotation.x=-swing;
       avatar.leftArm.rotation.x=-swing;avatar.rightArm.rotation.x=swing;
+    }
+  }
+  if(session&&!myAlive&&!$('respawn').hidden){
+    const remaining=Math.max(0,3500-(time-deathStartedAt));
+    $('respawnCountdown').textContent=remaining>0?`HỒI SINH SAU ${Math.ceil(remaining/1000)} GIÂY`:'ĐANG HỒI SINH...';
+    const killer=killerViewId&&players.get(killerViewId);
+    if(killer?.alive){
+      const avatar=remoteAvatars.get(killerViewId),x=avatar?.root.position.x??killer.x,z=avatar?.root.position.z??killer.z;
+      const ground=groundSurfaceHeight(x,z),angle=killer.rot||0;
+      camera.position.set(x+Math.sin(angle)*3.4,ground+3.05,z+Math.cos(angle)*3.4);
+      camera.lookAt(x,ground+2.0,z);
     }
   }
   animatePickups(time);

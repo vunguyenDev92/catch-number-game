@@ -18,14 +18,14 @@ const scoreToWin = 20;
 const capturesToWin = 3;
 const flagBases = { blue: { x: -10, z: 39 }, red: { x: 10, z: -39 } };
 const roomQuery = 'SELECT code, mode, blue_score, red_score, started_at, created_at, blue_flag_carrier, red_flag_carrier, blue_flag_x, blue_flag_z, red_flag_x, red_flag_z, blue_flag_dropped_at, red_flag_dropped_at FROM rooms WHERE code = ?';
-const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
+const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, killer_id, killer_name, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
 const houses = [{x:-16,z:16},{x:16,z:16},{x:-16,z:-16},{x:16,z:-16},{x:-30,z:31},{x:30,z:31},{x:-30,z:-31},{x:30,z:-31}];
 const spawnPads = {
   blue: [{x:0,z:37},{x:-36,z:35},{x:36,z:35},{x:-20,z:15},{x:20,z:15},{x:0,z:10}],
   red: [{x:-36,z:-37},{x:36,z:-37},{x:0,z:-18},{x:-23,z:-18},{x:23,z:-18},{x:-39,z:-8}],
 };
 const pickupSpawns = [
-  {id:'camera-1',type:'camera',x:-8,z:35},{id:'camera-2',type:'camera',x:25,z:28},
+  {id:'camera-1',type:'camera',x:-4,z:36},{id:'camera-2',type:'camera',x:25,z:28},
   {id:'camera-3',type:'camera',x:-35,z:22},{id:'camera-4',type:'camera',x:3,z:7},
   {id:'camera-5',type:'camera',x:29,z:-12},{id:'camera-6',type:'camera',x:-27,z:-27},
   {id:'binocular-1',type:'binocular',x:5,z:40},{id:'binocular-2',type:'binocular',x:-25,z:8},
@@ -141,11 +141,11 @@ async function sync(db, body) {
     rot = clamp(body.rot, -6.29, 6.29);
     hidden = body.hide && insideHouse(x,z) ? 1 : 0;
   }
-  await db.prepare('UPDATE players SET x = ?, z = ?, rot = ?, alive = ?, hidden = ?, dead_at = ?, number = ?, wrong_attempts = CASE WHEN ? THEN 0 ELSE wrong_attempts END, last_seen = ? WHERE id = ? AND alive = ? AND dead_at = ?').bind(x, z, rot, alive, hidden, deadAt, number, respawned ? 1 : 0, t, me.id, me.alive, me.dead_at).run();
+  await db.prepare('UPDATE players SET x = ?, z = ?, rot = ?, alive = ?, hidden = ?, dead_at = ?, number = ?, wrong_attempts = CASE WHEN ? THEN 0 ELSE wrong_attempts END, killer_id = CASE WHEN ? THEN NULL ELSE killer_id END, killer_name = CASE WHEN ? THEN NULL ELSE killer_name END, last_seen = ? WHERE id = ? AND alive = ? AND dead_at = ?').bind(x, z, rot, alive, hidden, deadAt, number, respawned ? 1 : 0, respawned ? 1 : 0, respawned ? 1 : 0, t, me.id, me.alive, me.dead_at).run();
   let room = await db.prepare(roomQuery).bind(me.room_code).first();
   const current = await authenticated(db, body);
   room = await processFlags(db, current, room, t);
-  const list = await db.prepare('SELECT id, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
+  const list = await db.prepare('SELECT id, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, killer_id, killer_name FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
   const pickups = await db.prepare('SELECT item_id AS id, type, x, z, available_at AS availableAt FROM room_pickups WHERE room_code = ?').bind(me.room_code).all();
   return json({ room: { code: room.code, mode: room.mode, blue: room.blue_score, red: room.red_score, flags: room.mode === 'ctf' ? flagsForClient(room) : null, startedAt: room.started_at, remaining: room.started_at ? Math.max(0, matchDuration - (t - room.started_at)) : matchDuration }, players: list.results || [], pickups: pickups.results || [], serverTime: t });
 }
@@ -178,12 +178,12 @@ async function attack(db, body) {
     if (!enemy) return error('Chưa có đối thủ để đoán số.');
     const wrongAttempts = Math.min(3, me.wrong_attempts + 1);
     const selfEliminated = wrongAttempts >= 3;
-    const result = await db.prepare('UPDATE players SET wrong_attempts = ?, alive = ?, dead_at = ? WHERE id = ? AND alive = 1 AND wrong_attempts = ?').bind(wrongAttempts, selfEliminated ? 0 : 1, selfEliminated ? now() : me.dead_at, me.id, me.wrong_attempts).run();
+    const result = await db.prepare('UPDATE players SET wrong_attempts = ?, alive = ?, dead_at = ?, killer_id = NULL, killer_name = ? WHERE id = ? AND alive = 1 AND wrong_attempts = ?').bind(wrongAttempts, selfEliminated ? 0 : 1, selfEliminated ? now() : me.dead_at, selfEliminated ? 'Tự nhập sai 3 lần' : null, me.id, me.wrong_attempts).run();
     if (!result.meta?.changes) return error('Trạng thái người chơi đã thay đổi. Hãy thử lại.');
     if (selfEliminated && room.mode === 'ctf') await dropCarriedFlag(db, me.room_code, me.id, me.x, me.z, now());
     return json({ error: selfEliminated ? 'Sai 3 lần! Bạn đã bị hạ và sẽ hồi sinh.' : `Sai số! Còn ${3 - wrongAttempts} lần thử.`, wrongAttempts, selfEliminated }, 400);
   }
-  const result = await db.prepare('UPDATE players SET alive = 0, dead_at = ? WHERE id = ? AND alive = 1 AND number = ?').bind(now(), target.id, target.number).run();
+  const result = await db.prepare('UPDATE players SET alive = 0, dead_at = ?, killer_id = ?, killer_name = ? WHERE id = ? AND alive = 1 AND number = ?').bind(now(), me.id, me.name, target.id, target.number).run();
   if (!result.meta?.changes) return error('Đối thủ đã bị hạ.');
   if (room.mode === 'ctf') await dropCarriedFlag(db, me.room_code, target.id, target.x, target.z, now());
   else {
