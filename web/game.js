@@ -20,7 +20,8 @@ const flagVisuals = {};
 let typed = '', joyX = 0, joyY = 0, pointerId = null;
 let syncing = false, lastSync = 0, serverRemaining = matchDuration, lastFrame = performance.now();
 let matchEnded = false, myAlive = true, hintDismissed = false;
-let killerViewId = null, deathStartedAt = -Infinity;
+let killerViewId = null, deathStartedAt = -Infinity, deathSequenceStartedAt = -Infinity, deathFacing = 0;
+const deathRevealDelay = 1100;
 let wrongAttempts = 0;
 let binocularActive = false, sprintActive = false, paused = false, jumpStarted = -1000, lastPhotoAt = 0;
 const sprintPointers = new Set();
@@ -753,16 +754,19 @@ function updateHud(state){
   if(state.room.blue>=goal||state.room.red>=goal||state.room.remaining<=0)finishMatch(state.room);
 }
 function showDeath(killerId,killerName,deadAt){
-  const entering=$('respawn').hidden;
+  const entering=deathSequenceStartedAt===-Infinity;
   killerViewId=killerId||null;
-  $('killcamLabel').textContent=killerViewId?'ĐANG XEM NGƯỜI HẠ BẠN':'BẠN ĐÃ BỊ HẠ';
+  $('killcamLabel').textContent=killerViewId?(session?.mode==='online'?'NGƯỜI CHƠI ĐÃ HẠ BẠN':'MÁY ĐÃ HẠ BẠN'):'BẠN ĐÃ BỊ HẠ';
   $('killerName').textContent=killerName||(killerViewId?'Đối thủ':'Tự nhập sai 3 lần');
   if(deadAt)deathStartedAt=deadAt>1e12?performance.now()-Math.max(0,Date.now()+serverClockOffset-deadAt):deadAt;
   else if(entering)deathStartedAt=performance.now();
-  $('respawn').hidden=false;
-  if(entering){$('ctfObjective').hidden=true;setTypeOpen(false);setToolsOpen(false);$('photoPanel').hidden=true;$('pausePanel').hidden=true;paused=false;}
+  if(entering){
+    deathSequenceStartedAt=performance.now();deathFacing=session?.rot??viewYaw;
+    $('respawn').hidden=true;$('deathImpact').hidden=false;
+    $('ctfObjective').hidden=true;setTypeOpen(false);setToolsOpen(false);$('photoPanel').hidden=true;$('pausePanel').hidden=true;paused=false;
+  }
 }
-function clearDeath(){killerViewId=null;deathStartedAt=-Infinity;$('respawn').hidden=true;}
+function clearDeath(){killerViewId=null;deathStartedAt=deathSequenceStartedAt=-Infinity;$('respawn').hidden=true;$('deathImpact').hidden=true;if(localAvatar)localAvatar.body.position.y=0;}
 function syncPlayers(rows){
   const seen=new Set();
   for(const row of rows){
@@ -1264,16 +1268,37 @@ function frame(time){
       avatar.leftArm.rotation.x=-swing;avatar.rightArm.rotation.x=swing;
     }
   }
-  if(session&&!myAlive&&!$('respawn').hidden){
+  if(session&&!myAlive&&deathSequenceStartedAt!==-Infinity){
+    const elapsed=time-deathSequenceStartedAt;
+    const fall=smooth01(Math.min(1,elapsed/900));
+    const ground=groundSurfaceHeight(session.x,session.z);
+    const killer=killerViewId&&players.get(killerViewId);
+    const showFallenAvatar=elapsed<deathRevealDelay||!killer?.alive;
+    localAvatar.root.visible=showFallenAvatar;
+    if(showFallenAvatar){
+      localAvatar.root.position.set(session.x,ground,session.z);
+      localAvatar.body.rotation.y=deathFacing;
+      localAvatar.body.rotation.x=-fall*1.25;
+      localAvatar.body.rotation.z=fall*.22;
+      localAvatar.body.position.y=-fall*.12;
+      localAvatar.leftArm.rotation.x=-fall*.7;
+      localAvatar.rightArm.rotation.x=fall*.7;
+      localAvatar.leftLeg.rotation.x=fall*.28;
+      localAvatar.rightLeg.rotation.x=-fall*.2;
+      camera.position.set(session.x+Math.sin(deathFacing)*5.2+Math.cos(deathFacing)*1.6,ground+3.15-fall*.35,session.z+Math.cos(deathFacing)*5.2-Math.sin(deathFacing)*1.6);
+      camera.lookAt(session.x,ground+1.45-fall*.5,session.z);
+    }
+    if(elapsed>=deathRevealDelay){
+      $('deathImpact').hidden=true;$('respawn').hidden=false;
+      if(killer?.alive){
+        const avatar=remoteAvatars.get(killerViewId),x=avatar?.root.position.x??killer.x,z=avatar?.root.position.z??killer.z;
+        const targetGround=groundSurfaceHeight(x,z),angle=killer.rot||0;
+        camera.position.set(x+Math.sin(angle)*3.4,targetGround+3.05,z+Math.cos(angle)*3.4);
+        camera.lookAt(x,targetGround+2.0,z);
+      }
+    }
     const remaining=Math.max(0,3500-(time-deathStartedAt));
     $('respawnCountdown').textContent=remaining>0?`HỒI SINH SAU ${Math.ceil(remaining/1000)} GIÂY`:'ĐANG HỒI SINH...';
-    const killer=killerViewId&&players.get(killerViewId);
-    if(killer?.alive){
-      const avatar=remoteAvatars.get(killerViewId),x=avatar?.root.position.x??killer.x,z=avatar?.root.position.z??killer.z;
-      const ground=groundSurfaceHeight(x,z),angle=killer.rot||0;
-      camera.position.set(x+Math.sin(angle)*3.4,ground+3.05,z+Math.cos(angle)*3.4);
-      camera.lookAt(x,ground+2.0,z);
-    }
   }
   animatePickups(time);
   updateFlagVisuals(time);
