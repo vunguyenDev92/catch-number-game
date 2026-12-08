@@ -95,29 +95,36 @@ async function dropCarriedFlag(db, roomCode, playerId, x, z, time) {
 }
 async function processFlags(db, me, room, time) {
   if (room.mode !== 'ctf') return room;
+  let flagsChanged = false;
   for (const team of ['blue', 'red']) {
     const carrierId = room[`${team}_flag_carrier`];
     if (carrierId) {
-      const carrier = await db.prepare('SELECT x, z, alive, last_seen FROM players WHERE id = ? AND room_code = ?').bind(carrierId, room.code).first();
+      const carrier = carrierId === me.id ? me : await db.prepare('SELECT x, z, alive, last_seen FROM players WHERE id = ? AND room_code = ?').bind(carrierId, room.code).first();
       if (!carrier || !carrier.alive || carrier.last_seen < time - 12000) {
         await dropCarriedFlag(db, room.code, carrierId, carrier?.x ?? flagBases[team].x, carrier?.z ?? flagBases[team].z, time);
+        flagsChanged = true;
       }
     } else if (room[`${team}_flag_dropped_at`] && time - room[`${team}_flag_dropped_at`] >= 15000) {
       await db.prepare(`UPDATE rooms SET ${team}_flag_x = NULL, ${team}_flag_z = NULL, ${team}_flag_dropped_at = 0 WHERE code = ? AND ${team}_flag_carrier IS NULL AND ${team}_flag_dropped_at = ?`).bind(room.code, room[`${team}_flag_dropped_at`]).run();
+      flagsChanged = true;
     }
   }
-  room = await db.prepare(roomQuery).bind(room.code).first();
+  if (flagsChanged) room = await db.prepare(roomQuery).bind(room.code).first();
   if (!me.alive || !room.started_at || time - room.started_at >= matchDuration || room.blue_score >= capturesToWin || room.red_score >= capturesToWin) return room;
   const own = me.team, enemy = own === 'blue' ? 'red' : 'blue';
   const ownFlag = flagAt(room, own), enemyFlag = flagAt(room, enemy);
+  let touchedFlag = false;
   if (enemyFlag.carrierId === me.id && Math.hypot(me.x - flagBases[own].x, me.z - flagBases[own].z) < 3.3 && ownFlag.home) {
     await db.prepare(`UPDATE rooms SET ${own}_score = ${own}_score + 1, ${enemy}_flag_carrier = NULL, ${enemy}_flag_x = NULL, ${enemy}_flag_z = NULL, ${enemy}_flag_dropped_at = 0 WHERE code = ? AND ${enemy}_flag_carrier = ? AND ${own}_flag_carrier IS NULL AND ${own}_flag_x IS NULL`).bind(room.code, me.id).run();
+    touchedFlag = true;
   } else if (!ownFlag.home && !ownFlag.carrierId && Math.hypot(me.x - ownFlag.x, me.z - ownFlag.z) < 2.5) {
     await db.prepare(`UPDATE rooms SET ${own}_flag_x = NULL, ${own}_flag_z = NULL, ${own}_flag_dropped_at = 0 WHERE code = ? AND ${own}_flag_carrier IS NULL AND ${own}_flag_x = ? AND ${own}_flag_z = ?`).bind(room.code, ownFlag.x, ownFlag.z).run();
+    touchedFlag = true;
   } else if (!enemyFlag.carrierId && Math.hypot(me.x - enemyFlag.x, me.z - enemyFlag.z) < 2.5) {
     await db.prepare(`UPDATE rooms SET ${enemy}_flag_carrier = ?, ${enemy}_flag_x = NULL, ${enemy}_flag_z = NULL, ${enemy}_flag_dropped_at = 0 WHERE code = ? AND ${enemy}_flag_carrier IS NULL AND ${enemy}_flag_x IS ? AND ${enemy}_flag_z IS ?`).bind(me.id, room.code, room[`${enemy}_flag_x`], room[`${enemy}_flag_z`]).run();
+    touchedFlag = true;
   }
-  return db.prepare(roomQuery).bind(room.code).first();
+  return touchedFlag ? db.prepare(roomQuery).bind(room.code).first() : room;
 }
 
 async function authenticated(db, body) {
@@ -137,14 +144,14 @@ async function sync(db, body) {
     ({x,z} = chooseSpawn(me.team, active.results || []));
   } else if (alive) {
     const nx = clamp(body.x, -46.5, 46.5), nz = clamp(body.z, -46.5, 46.5);
-    const maxStep = Math.max(2.5, Math.min(6, (t - me.last_seen) * .012));
+    const maxStep = Math.max(2.5, (t - me.last_seen) * .0115 + 1.5);
     if (Math.hypot(nx - me.x, nz - me.z) <= maxStep) { x = nx; z = nz; }
     rot = clamp(body.rot, -6.29, 6.29);
     hidden = body.hide && insideHouse(x,z) ? 1 : 0;
   }
-  await db.prepare('UPDATE players SET x = ?, z = ?, rot = ?, alive = ?, hidden = ?, dead_at = ?, number = ?, wrong_attempts = CASE WHEN ? THEN 0 ELSE wrong_attempts END, killer_id = CASE WHEN ? THEN NULL ELSE killer_id END, killer_name = CASE WHEN ? THEN NULL ELSE killer_name END, last_seen = ? WHERE id = ? AND alive = ? AND dead_at = ?').bind(x, z, rot, alive, hidden, deadAt, number, respawned ? 1 : 0, respawned ? 1 : 0, respawned ? 1 : 0, t, me.id, me.alive, me.dead_at).run();
+  const update = await db.prepare('UPDATE players SET x = ?, z = ?, rot = ?, alive = ?, hidden = ?, dead_at = ?, number = ?, wrong_attempts = CASE WHEN ? THEN 0 ELSE wrong_attempts END, killer_id = CASE WHEN ? THEN NULL ELSE killer_id END, killer_name = CASE WHEN ? THEN NULL ELSE killer_name END, last_seen = ? WHERE id = ? AND alive = ? AND dead_at = ?').bind(x, z, rot, alive, hidden, deadAt, number, respawned ? 1 : 0, respawned ? 1 : 0, respawned ? 1 : 0, t, me.id, me.alive, me.dead_at).run();
   let room = await db.prepare(roomQuery).bind(me.room_code).first();
-  const current = await authenticated(db, body);
+  const current = update.meta?.changes ? { ...me, x, z, rot, alive, hidden, dead_at: deadAt, number, last_seen: t } : await authenticated(db, body);
   room = await processFlags(db, current, room, t);
   const list = await db.prepare('SELECT id, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, killer_id, killer_name FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
   const pickups = await db.prepare('SELECT item_id AS id, type, x, z, available_at AS availableAt FROM room_pickups WHERE room_code = ?').bind(me.room_code).all();

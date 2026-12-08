@@ -767,7 +767,7 @@ function showDeath(killerId,killerName,deadAt){
   }
 }
 function clearDeath(){killerViewId=null;deathStartedAt=deathSequenceStartedAt=-Infinity;$('respawn').hidden=true;$('deathImpact').hidden=true;if(localAvatar)localAvatar.body.position.y=0;}
-function syncPlayers(rows){
+function syncPlayers(rows,sentPosition=null){
   const seen=new Set();
   for(const row of rows){
     seen.add(row.id);players.set(row.id,row);
@@ -779,7 +779,8 @@ function syncPlayers(rows){
       }
       if(!row.alive)showDeath(row.killer_id,row.killer_name,row.dead_at);
       if(session.mode==='online')setWrongAttempts(row.wrong_attempts||0);
-      if(Math.hypot(session.x-row.x,session.z-row.z)>3){session.x=row.x;session.z=row.z;snapCamera();}
+      const serverCorrected=sentPosition&&Math.hypot(row.x-sentPosition.x,row.z-sentPosition.z)>.25;
+      if((serverCorrected||!sentPosition)&&Math.hypot(session.x-row.x,session.z-row.z)>2.5){session.x=row.x;session.z=row.z;snapCamera();}
       session.number=row.number;
       if(session.mode==='online'&&session.hide!==Boolean(row.hidden))applyHideState(Boolean(row.hidden));
       localAvatar.root.visible=Boolean(row.alive);
@@ -797,11 +798,14 @@ async function syncLoop(){
   if(!session||session.mode==='bot'||matchEnded)return;
   if(syncing)return;
   syncing=true;
+  const activeSession=session;
+  const sentPosition={x:session.x,z:session.z};
   try{
-    const state=await api('sync',{code:session.code,id:session.id,token:session.token,x:session.x,z:session.z,rot:session.rot,hide:session.hide});
-    updateHud(state);if(session){syncPlayers(state.players);updatePickups(state.pickups||[],state.serverTime);}
-  }catch(err){showFeedback(err.message||'MẤT KẾT NỐI');}
-  finally{syncing=false;if(session&&session.mode!=='bot'&&!matchEnded)setTimeout(syncLoop,300);}
+    const state=await api('sync',{code:session.code,id:session.id,token:session.token,x:sentPosition.x,z:sentPosition.z,rot:session.rot,hide:session.hide});
+    if(session!==activeSession)return;
+    updateHud(state);if(session){syncPlayers(state.players,sentPosition);updatePickups(state.pickups||[],state.serverTime);}
+  }catch(err){if(session===activeSession)showFeedback(err.message||'MẤT KẾT NỐI');}
+  finally{syncing=false;if(session&&session.mode!=='bot'&&!matchEnded)setTimeout(syncLoop,150);}
 }
 function botNumber(){
   const used=new Set([...players.values()].filter(player=>player.alive).map(player=>player.number));
