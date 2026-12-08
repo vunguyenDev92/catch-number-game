@@ -24,7 +24,6 @@ let cameraGroundY = 0, landingDip = 0, wasAirborne = false;
 let waterMaterial = null, wasInWater = false, lastSplashAt = 0;
 const splashParticles=[];
 const splashGeometry=new THREE.BoxGeometry(.13,.13,.13);
-let handRig = null;
 const inventory = {camera:false,binocular:false};
 const pickupVisuals = new Map();
 let pickupItems = new Map(), pickupPending = false, lastPickupCheck = 0, serverClockOffset = 0;
@@ -223,31 +222,6 @@ function changeNumber(avatar, number) {
   avatar.forehead.material.map=makeTextTexture(String(number));
   avatar.forehead.material.needsUpdate=true;
   avatar.number=number;
-}
-function setupHands(team){
-  if(handRig)camera.remove(handRig.root);
-  const root=new THREE.Group(),sleeve=team==='blue'?materials.blue:materials.red;
-  const cuff=mat(team==='blue'?0xc9e8ff:0xffd2c8),skinShade=mat(0xc99070);
-  const left=new THREE.Group(),right=new THREE.Group();
-  for(const [arm,side] of [[left,-1],[right,1]]){
-    arm.position.set(side*.52,-1.04,-1.25);
-    arm.rotation.z=side*.28;
-    box(.36,.64,.46,sleeve,0,.27,0,arm);
-    box(.38,.12,.47,cuff,0,.62,-.015,arm);
-    box(.40,.34,.44,materials.skin,0,.83,-.055,arm);
-    for(let finger=0;finger<4;finger++)box(.075,.13,.025,skinShade,-.135+finger*.09,.78,.17,arm);
-    box(.16,.19,.30,materials.skin,-side*.25,.78,-.025,arm);
-  }
-  root.add(left,right);camera.add(root);handRig={root,left,right};positionHands();
-}
-function positionHands(){
-  if(!handRig||!camera)return;
-  const offset=Math.max(.32,Math.min(.78,.26+camera.aspect*.2));
-  handRig.left.position.x=-offset;handRig.right.position.x=offset;
-  handRig.baseY=camera.aspect<1?-.9:-1.04;
-  handRig.left.position.y=handRig.baseY;handRig.right.position.y=handRig.baseY;
-  const scale=Math.max(.53,Math.min(.84,.43+camera.aspect*.22));
-  handRig.left.scale.setScalar(scale);handRig.right.scale.setScalar(scale);
 }
 const pickupTextures = {};
 function createPickupVisual(item){
@@ -594,7 +568,7 @@ function buildWorld() {
   renderer.domElement.addEventListener('pointerup',stopLooking);
   renderer.domElement.addEventListener('pointercancel',stopLooking);
   renderer.domElement.addEventListener('lostpointercapture',stopLooking);
-  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);positionHands();});
+  addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
 }
 function snapCamera(){
   if(!session||!camera)return;
@@ -776,7 +750,6 @@ function startBotGame(){
   localAvatar=createAvatar('blue',name,session.number,true);
   localAvatar.root.position.set(session.x,groundSurfaceHeight(session.x,session.z),session.z);
   snapCamera();
-  setupHands('blue');
   const player={id:session.id,name,team:'blue',x:session.x,z:session.z,rot:session.rot,number:session.number,alive:1,hidden:0,dead_at:0};
   players.set(player.id,player);
   const initial=[
@@ -853,7 +826,6 @@ async function enterRoom(action){
     localAvatar=createAvatar(data.team,name,data.number,true);
     localAvatar.root.position.set(data.x,groundSurfaceHeight(data.x,data.z),data.z);
     snapCamera();
-    setupHands(data.team);
     $('myTeam').textContent=data.team==='blue'?'BẠN: PHE XANH':'BẠN: PHE ĐỎ';
     $('myTeam').className=`my-team ${data.team}`;
     $('roomCode').textContent=data.code;
@@ -997,7 +969,6 @@ function takePhoto(){
 function resetTools(){
   binocularActive=false;sprintActive=false;paused=false;
   wasInWater=false;$('app').classList.remove('in-water','wrong-guess');
-  if(handRig&&camera){camera.remove(handRig.root);handRig=null;}
   inventory.camera=false;inventory.binocular=false;updateInventoryUI();clearPickups();
   $('binocularView').hidden=true;$('binocularButton').classList.remove('active');
   $('photoPanel').hidden=true;$('pausePanel').hidden=true;
@@ -1132,14 +1103,6 @@ function frame(time){
     camera.position.set(session.x,eyeY,session.z);
     aimCamera(eyeY);
     camera.rotateZ(moving?Math.sin(localAvatar.walk*.5)*.013+Math.max(-.025,Math.min(.025,strafe*.018)):0);
-    if(handRig){
-      handRig.root.visible=myAlive;
-      const handSwing=moving?Math.sin(localAvatar.walk)*(sprinting?.22:.14):0;
-      handRig.left.rotation.x=-.05+handSwing;
-      handRig.right.rotation.x=-.05-handSwing;
-      handRig.left.position.y=handRig.baseY+(airborne?-.08:handSwing*.12);
-      handRig.right.position.y=handRig.baseY+(airborne?-.08:-handSwing*.12);
-    }
     const targetFov=binocularActive?27:sprinting?75:68;
     if(Math.abs(camera.fov-targetFov)>.05){camera.fov+=(targetFov-camera.fov)*Math.min(1,dt*6);camera.updateProjectionMatrix();}
     for(const house of houses){const nearby=Math.abs(session.x-house.x)<2.35&&Math.abs(session.z-house.z)<2.1;for(const roof of house.roofs)roof.material.opacity=nearby?0.16:1;house.roofDetail.visible=!nearby;}
