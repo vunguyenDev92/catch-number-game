@@ -1,6 +1,6 @@
 # catch-number-game
 
-**Trán Đấu 3D** là game đấu đội trên điện thoại. Di chuyển bằng joystick, tìm đối thủ và nhập số trên trán họ để ghi điểm. Một khi đã nhớ số, bạn có thể nhập để hạ đối thủ ở bất kỳ vị trí nào, kể cả khi họ đã ra khỏi tầm nhìn; người đang ẩn nấp vẫn được bảo vệ. Có chế độ chơi với máy và phòng chơi trực tuyến bằng mã 6 ký tự.
+**Trán Đấu 3D** là game đấu đội trên điện thoại. Di chuyển bằng joystick, tìm đối thủ và nhập số trên trán họ để ghi điểm. Một khi đã nhớ số, bạn có thể nhập để hạ đối thủ ở bất kỳ vị trí nào, kể cả khi họ đã ra khỏi tầm nhìn; người đang ẩn nấp vẫn được bảo vệ. Có chế độ chơi với máy và phòng chơi trực tuyến bằng mã 6 ký tự. Phòng trực tuyến có lobby cho 2–12 người: mọi người bấm **Sẵn sàng**, sau đó chủ phòng bấm **Bắt đầu trận**. Đồng hồ 5 phút bắt đầu khi trận được mở.
 
 Mỗi người xuất phát tại một điểm riêng ở khu vực của phe mình. Game dùng góc nhìn thứ nhất: kéo trên màn hình để quay đầu, dùng joystick để di chuyển theo hướng nhìn. Camera và hai tay chuyển động khi chạy, tăng tốc và nhảy. Số chỉ nằm trên trán và chỉ đọc được khi nhìn mặt trước của nhân vật; bảng mục tiêu không tiết lộ số. Khi hồi sinh, máy chủ chọn một điểm xuất phát xa những người chơi còn sống.
 Nhân vật khác chỉ hiện trong tầm quan sát 18 m; ống nhòm mở rộng tầm này lên 30 m. Bản đồ nhỏ cũng chỉ đánh dấu người chơi trong tầm quan sát.

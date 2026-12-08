@@ -94,6 +94,19 @@
         <div class="menu-footer">🕹 JOYSTICK ĐỂ CHẠY &nbsp;·&nbsp; ↑ CHẠY VÀ NHẢY CÙNG LÚC</div>
       </div>
     </div>
+    <div class="lobby" id="lobby" hidden role="dialog" aria-label="Phòng chờ trận đấu">
+      <div class="lobby-card">
+        <div class="lobby-kicker">CHƠI CÙNG BẠN BÈ</div>
+        <h2>PHÒNG CHỜ</h2>
+        <button class="lobby-code" id="lobbyCopy" type="button">MÃ PHÒNG <strong id="lobbyCode">------</strong> <span>▢ SAO CHÉP</span></button>
+        <p class="lobby-mode" id="lobbyMode">ĐẤU SỐ · 2–12 NGƯỜI</p>
+        <div class="lobby-count" id="lobbyCount">1 / 12 NGƯỜI CHƠI</div>
+        <div class="lobby-teams"><section><h3>PHE XANH</h3><div id="lobbyBlue" class="lobby-list"></div></section><section><h3>PHE ĐỎ</h3><div id="lobbyRed" class="lobby-list"></div></section></div>
+        <p class="lobby-hint" id="lobbyHint">Mời ít nhất 1 người bạn và bấm Sẵn sàng.</p>
+        <div class="lobby-actions"><button id="lobbyReady" type="button">SẴN SÀNG</button><button id="lobbyStart" type="button" hidden>BẮT ĐẦU TRẬN</button></div>
+        <button id="lobbyLeave" class="lobby-leave" type="button">RỜI PHÒNG</button>
+      </div>
+    </div>
   </main>
   <script type="module" src="/game.js"></script>
 </body>

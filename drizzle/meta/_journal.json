@@ -7,6 +7,7 @@
     {"idx": 2, "version": "6", "when": 1796740000000, "tag": "0002_pickups", "breakpoints": true},
     {"idx": 3, "version": "6", "when": 1796770000000, "tag": "0003_wrong_attempts", "breakpoints": true},
     {"idx": 4, "version": "6", "when": 1796850000000, "tag": "0004_capture_flag", "breakpoints": true},
-    {"idx": 5, "version": "6", "when": 1796860000000, "tag": "0005_killcam", "breakpoints": true}
+    {"idx": 5, "version": "6", "when": 1796860000000, "tag": "0005_killcam", "breakpoints": true},
+    {"idx": 6, "version": "6", "when": 1796870000000, "tag": "0006_lobby", "breakpoints": true}
   ]
 }

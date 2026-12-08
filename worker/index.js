@@ -17,8 +17,8 @@ const matchDuration = 300000;
 const scoreToWin = 20;
 const capturesToWin = 3;
 const flagBases = { blue: { x: -10, z: 39 }, red: { x: 10, z: -39 } };
-const roomQuery = 'SELECT code, mode, blue_score, red_score, started_at, created_at, blue_flag_carrier, red_flag_carrier, blue_flag_x, blue_flag_z, red_flag_x, red_flag_z, blue_flag_dropped_at, red_flag_dropped_at FROM rooms WHERE code = ?';
-const playerQuery = 'SELECT id, room_code, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, killer_id, killer_name, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
+const roomQuery = 'SELECT code, mode, host_id, blue_score, red_score, started_at, created_at, blue_flag_carrier, red_flag_carrier, blue_flag_x, blue_flag_z, red_flag_x, red_flag_z, blue_flag_dropped_at, red_flag_dropped_at FROM rooms WHERE code = ?';
+const playerQuery = 'SELECT id, room_code, name, team, ready, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, killer_id, killer_name, last_seen FROM players WHERE id = ? AND room_code = ? AND token = ?';
 const respawnDuration = 5000;
 const houses = [{x:-16,z:16},{x:16,z:16},{x:-16,z:-16},{x:16,z:-16},{x:-30,z:31},{x:30,z:31},{x:-30,z:-31},{x:30,z:-31}];
 const spawnPads = {
@@ -65,7 +65,7 @@ async function joinRoom(db, body) {
   if (!/^[A-Z2-9]{6}$/.test(code)) return error('Mã phòng không hợp lệ.');
   const room = await db.prepare(roomQuery).bind(code).first();
   if (!room) return error('Không tìm thấy phòng.');
-  if (room.started_at && now() - room.started_at > matchDuration) return error('Trận đấu đã kết thúc. Hãy tạo phòng mới.');
+  if (room.started_at) return error('Trận đấu đã bắt đầu. Hãy tạo hoặc vào phòng khác.');
   const active = await db.prepare('SELECT team, x, z, number FROM players WHERE room_code = ? AND last_seen > ?').bind(code, now() - 15000).all();
   const currentPlayers = active.results || [];
   const teams = {blue:currentPlayers.filter(p=>p.team==='blue').length,red:currentPlayers.filter(p=>p.team==='red').length};
@@ -76,9 +76,43 @@ async function joinRoom(db, body) {
   const number = uniqueNumber(currentPlayers);
   const t = now();
   await db.prepare('INSERT INTO players (id, room_code, token, name, team, x, z, rot, number, alive, dead_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)').bind(id, code, token, cleanName(body.name), team, x, z, team === 'blue' ? Math.PI : 0, number, t).run();
-  const total = (teams.blue || 0) + (teams.red || 0) + 1;
-  if (total >= 2 && !room.started_at) await db.prepare('UPDATE rooms SET started_at = ? WHERE code = ? AND started_at IS NULL').bind(t, code).run();
-  return json({ code, id, token, team, x, z, number, mode: room.mode, wrongAttempts: 0 });
+  await db.prepare('UPDATE rooms SET host_id = ? WHERE code = ? AND host_id IS NULL').bind(id, code).run();
+  return json({ code, id, token, team, x, z, number, mode: room.mode, hostId: room.host_id || id, ready: false, wrongAttempts: 0 });
+}
+
+async function setReady(db, body) {
+  const me = await authenticated(db, body);
+  if (!me || !me.last_seen) return error('Phiên chơi không hợp lệ.', 401);
+  const room = await db.prepare(roomQuery).bind(me.room_code).first();
+  if (room.started_at) return error('Trận đấu đã bắt đầu.');
+  const ready = body.ready ? 1 : 0;
+  await db.prepare('UPDATE players SET ready = ?, last_seen = ? WHERE id = ?').bind(ready, now(), me.id).run();
+  return json({ ready: Boolean(ready) });
+}
+
+async function startRoom(db, body) {
+  const me = await authenticated(db, body);
+  if (!me || !me.last_seen) return error('Phiên chơi không hợp lệ.', 401);
+  const room = await db.prepare(roomQuery).bind(me.room_code).first();
+  if (!room || room.host_id !== me.id) return error('Chỉ chủ phòng được bắt đầu trận.');
+  if (room.started_at) return error('Trận đấu đã bắt đầu.');
+  const t = now(), cutoff = t - 12000;
+  const players = await db.prepare('SELECT team, ready FROM players WHERE room_code = ? AND last_seen > ?').bind(room.code, cutoff).all();
+  const active = players.results || [];
+  if (active.length < 2) return error('Cần ít nhất 2 người để bắt đầu.');
+  if (active.some(player => !player.ready)) return error('Hãy chờ tất cả người chơi bấm Sẵn sàng.');
+  const result = await db.prepare('UPDATE rooms SET started_at = ? WHERE code = ? AND host_id = ? AND started_at IS NULL AND (SELECT COUNT(*) FROM players WHERE room_code = ? AND last_seen > ?) >= 2 AND NOT EXISTS (SELECT 1 FROM players WHERE room_code = ? AND last_seen > ? AND ready = 0)').bind(t, room.code, me.id, room.code, cutoff, room.code, cutoff).run();
+  if (!result.meta?.changes) return error('Danh sách sẵn sàng đã thay đổi. Hãy thử lại.');
+  return json({ startedAt: t });
+}
+
+async function leaveRoom(db, body) {
+  const me = await authenticated(db, body);
+  if (!me) return json({ left: true });
+  const t = now();
+  await db.prepare('UPDATE players SET last_seen = 0, ready = 0 WHERE id = ?').bind(me.id).run();
+  await db.prepare('UPDATE rooms SET host_id = (SELECT id FROM players WHERE room_code = ? AND id != ? AND last_seen > ? ORDER BY rowid LIMIT 1) WHERE code = ? AND host_id = ? AND started_at IS NULL').bind(me.room_code, me.id, t - 12000, me.room_code, me.id).run();
+  return json({ left: true });
 }
 
 const flagAt = (room, team) => ({
@@ -134,7 +168,7 @@ async function authenticated(db, body) {
 
 async function sync(db, body) {
   const me = await authenticated(db, body);
-  if (!me) return error('Phiên chơi không hợp lệ.', 401);
+  if (!me || !me.last_seen) return error('Phiên chơi không hợp lệ.', 401);
   const t = now();
   let x = me.x, z = me.z, rot = me.rot, alive = me.alive, deadAt = me.dead_at, number = me.number, hidden = 0, respawned = false;
   if (!alive && t - deadAt >= respawnDuration) {
@@ -153,18 +187,28 @@ async function sync(db, body) {
   let room = await db.prepare(roomQuery).bind(me.room_code).first();
   const current = update.meta?.changes ? { ...me, x, z, rot, alive, hidden, dead_at: deadAt, number, last_seen: t } : await authenticated(db, body);
   room = await processFlags(db, current, room, t);
-  const list = await db.prepare('SELECT id, name, team, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, killer_id, killer_name FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
+  const list = await db.prepare('SELECT id, name, team, ready, x, z, rot, number, alive, hidden, dead_at, wrong_attempts, killer_id, killer_name FROM players WHERE room_code = ? AND last_seen > ?').bind(me.room_code, t - 12000).all();
+  if (!room.started_at && !(list.results || []).some(player => player.id === room.host_id)) {
+    const nextHost = list.results?.[0]?.id || null;
+    await db.prepare('UPDATE rooms SET host_id = ? WHERE code = ? AND host_id IS ? AND started_at IS NULL').bind(nextHost, room.code, room.host_id).run();
+    room.host_id = nextHost;
+  }
   const pickups = await db.prepare('SELECT item_id AS id, type, x, z, available_at AS availableAt FROM room_pickups WHERE room_code = ?').bind(me.room_code).all();
-  return json({ room: { code: room.code, mode: room.mode, blue: room.blue_score, red: room.red_score, flags: room.mode === 'ctf' ? flagsForClient(room) : null, startedAt: room.started_at, remaining: room.started_at ? Math.max(0, matchDuration - (t - room.started_at)) : matchDuration }, players: list.results || [], pickups: pickups.results || [], serverTime: t });
+  return json({ room: { code: room.code, mode: room.mode, hostId: room.host_id, blue: room.blue_score, red: room.red_score, flags: room.mode === 'ctf' ? flagsForClient(room) : null, startedAt: room.started_at, remaining: room.started_at ? Math.max(0, matchDuration - (t - room.started_at)) : matchDuration }, players: list.results || [], pickups: pickups.results || [], serverTime: t });
 }
 
 async function pickup(db, body) {
   const me = await authenticated(db, body);
   if (!me || !me.alive) return error('Bạn chưa thể nhặt vật phẩm.', 401);
+  const room = await db.prepare(roomQuery).bind(me.room_code).first();
+  if (!room.started_at) return error('Hãy chờ trận đấu bắt đầu.');
   const item = await db.prepare('SELECT item_id, type, x, z, available_at FROM room_pickups WHERE room_code = ? AND item_id = ?').bind(me.room_code, String(body.itemId || '')).first();
   if (!item || item.available_at > now()) return error('Vật phẩm chưa xuất hiện.');
-  if (Math.hypot(me.x - item.x, me.z - item.z) > 2.5) return error('Hãy đi lại gần vật phẩm.');
   const t = now();
+  const x = Number.isFinite(Number(body.x)) ? clamp(body.x, -46.5, 46.5) : me.x;
+  const z = Number.isFinite(Number(body.z)) ? clamp(body.z, -46.5, 46.5) : me.z;
+  const plausible = Math.hypot(x - me.x, z - me.z) <= Math.max(3.5, (t - me.last_seen) * .0115 + 2.5);
+  if (!plausible || Math.hypot(x - item.x, z - item.z) > 2.8) return error('Hãy đi lại gần vật phẩm.');
   const result = await db.prepare('UPDATE room_pickups SET available_at = ? WHERE room_code = ? AND item_id = ? AND available_at <= ?').bind(t + 30000, me.room_code, item.item_id, t).run();
   if (!result.meta?.changes) return error('Vật phẩm vừa được người khác nhặt.');
   return json({ itemId: item.item_id, type: item.type, availableAt: t + 30000 });
@@ -213,6 +257,9 @@ export default {
         if (path === '/api/create') return await createRoom(env.DB, body);
         if (path === '/api/join') return await joinRoom(env.DB, body);
         if (path === '/api/sync') return await sync(env.DB, body);
+        if (path === '/api/ready') return await setReady(env.DB, body);
+        if (path === '/api/start') return await startRoom(env.DB, body);
+        if (path === '/api/leave') return await leaveRoom(env.DB, body);
         if (path === '/api/attack') return await attack(env.DB, body);
         if (path === '/api/pickup') return await pickup(env.DB, body);
         return error('Không tìm thấy API.', 404);
