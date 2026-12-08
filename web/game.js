@@ -710,8 +710,12 @@ function wrongGuessFeedback(selfEliminated=false){
 async function api(path,payload,timeoutMs=0){
   const controller=timeoutMs?new AbortController():null;
   const timeout=controller?setTimeout(()=>controller.abort(),timeoutMs):null;
+  // Skip the extra Vercel Function hop for the public game URL.
+  const direct=location.hostname==='catch-number-game.vercel.app';
+  const endpoint=direct?`https://catch-number-arena-vuchinsu.trantran972.chatgpt.site/api/${path}`:`/api/${path}`;
+  const options={method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:controller?.signal};
   try{
-    const response=await fetch(`/api/${path}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:controller?.signal});
+    const response=await fetch(endpoint,options);
     const data=await response.json();
     if(!response.ok)throw Object.assign(new Error(data.error||'Kết nối thất bại.'),data);
     return data;
@@ -827,8 +831,9 @@ function showDeath(killerId,killerName,deadAt){
 function clearDeath(){killerViewId=null;deathStartedAt=deathSequenceStartedAt=-Infinity;$('respawn').hidden=true;$('deathImpact').hidden=true;if(localAvatar)localAvatar.body.position.y=0;}
 function syncPlayers(rows,sentPosition=null){
   const seen=new Set();
+  const receivedAt=performance.now();
   for(const row of rows){
-    seen.add(row.id);players.set(row.id,row);
+    seen.add(row.id);const previous=players.get(row.id);players.set(row.id,row);
     if(row.id===session.id){
       if(!localAvatar)continue;
       if(myAlive!==Boolean(row.alive)){
@@ -847,6 +852,17 @@ function syncPlayers(rows,sentPosition=null){
     }
     let avatar=remoteAvatars.get(row.id);
     if(!avatar){avatar=createAvatar(row.team,row.name,row.number);avatar.root.position.set(row.x,groundSurfaceHeight(row.x,row.z),row.z);remoteAvatars.set(row.id,avatar);}
+    const teleported=(previous&&!previous.alive&&row.alive)||(avatar.destX!==undefined&&Math.hypot(row.x-avatar.destX,row.z-avatar.destZ)>16);
+    if(teleported)avatar.root.position.set(row.x,groundSurfaceHeight(row.x,row.z),row.z);
+    if(avatar.lastSnapshotAt!==undefined&&!teleported){
+      const seconds=(receivedAt-avatar.lastSnapshotAt)/1000;
+      const dx=row.x-avatar.destX,dz=row.z-avatar.destZ,distance=Math.hypot(dx,dz);
+      if(seconds>.07&&seconds<3&&distance>.025){
+        const speed=Math.min(9.5,distance/seconds);
+        avatar.velocityX=dx/distance*speed;avatar.velocityZ=dz/distance*speed;
+      }else{avatar.velocityX=0;avatar.velocityZ=0;}
+    }else{avatar.velocityX=0;avatar.velocityZ=0;}
+    avatar.lastSnapshotAt=receivedAt;
     avatar.destX=row.x;avatar.destZ=row.z;avatar.destRot=row.rot;
     avatar.root.visible=Boolean(row.alive)&&((!myAlive&&row.id===killerViewId)||(!(row.hidden&&row.team!==session.team)&&Math.hypot(row.x-session.x,row.z-session.z)<=(binocularActive?45:inventory.camera?30:18)));changeNumber(avatar,row.number);
   }
@@ -864,7 +880,7 @@ async function syncLoop(){
     if(session!==activeSession)return;
     updateHud(state,requestStartedAt);if(session){syncPlayers(state.players,sentPosition);updatePickups(state.pickups||[],state.serverTime);}
   }catch(err){if(session===activeSession)showFeedback(err.message||'MẤT KẾT NỐI');}
-  finally{syncing=false;if(session&&session.mode!=='bot'&&!matchEnded)setTimeout(syncLoop,150);}
+  finally{syncing=false;if(session&&session.mode!=='bot'&&!matchEnded)setTimeout(syncLoop,40);}
 }
 function botNumber(){
   const used=new Set([...players.values()].filter(player=>player.alive).map(player=>player.number));
@@ -1374,10 +1390,16 @@ function frame(time){
     }
     if(avatar.destX!==undefined){
       const beforeX=avatar.root.position.x,beforeZ=avatar.root.position.z;
-      avatar.root.position.x+=(avatar.destX-beforeX)*Math.min(1,dt*8);
-      avatar.root.position.z+=(avatar.destZ-beforeZ)*Math.min(1,dt*8);
+      const age=avatar.lastSnapshotAt===undefined?0:Math.max(0,(time-avatar.lastSnapshotAt)/1000);
+      const lookAhead=Math.min(age,.55);
+      const targetX=avatar.destX+(avatar.velocityX||0)*lookAhead;
+      const targetZ=avatar.destZ+(avatar.velocityZ||0)*lookAhead;
+      const smoothing=1-Math.exp(-10*dt);
+      avatar.root.position.x+=(targetX-beforeX)*smoothing;
+      avatar.root.position.z+=(targetZ-beforeZ)*smoothing;
       avatar.root.position.y+=(groundSurfaceHeight(avatar.root.position.x,avatar.root.position.z)-avatar.root.position.y)*Math.min(1,dt*9);
-      avatar.body.rotation.y=avatar.destRot;
+      const turn=Math.atan2(Math.sin(avatar.destRot-avatar.body.rotation.y),Math.cos(avatar.destRot-avatar.body.rotation.y));
+      avatar.body.rotation.y+=turn*smoothing;
       const moving=Math.hypot(avatar.destX-beforeX,avatar.destZ-beforeZ)>.04;
       avatar.walk=moving?avatar.walk+dt*10:0;
       avatar.body.position.y=moving?Math.abs(Math.sin(avatar.walk))*.06:0;

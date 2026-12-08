@@ -1,5 +1,6 @@
 const ASSETS = __ASSETS__;
-const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const vercelOrigin = 'https://catch-number-game.vercel.app';
+const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': vercelOrigin } });
 const error = (message, status = 400) => json({ error: message }, status);
 const now = () => Date.now();
 const codeChars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -249,6 +250,7 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
     if (path.startsWith('/api/')) {
+      if (request.method === 'OPTIONS' && request.headers.get('origin') === vercelOrigin) return new Response(null, { status: 204, headers: { 'access-control-allow-origin': vercelOrigin, 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } });
       if (request.method !== 'POST') return error('Chỉ hỗ trợ POST.', 405);
       if (!env.DB) return error('Máy chủ chưa sẵn sàng.', 503);
       let body;
