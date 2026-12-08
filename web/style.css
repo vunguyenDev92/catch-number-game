@@ -49,3 +49,7 @@
 .hotbar button.locked:after{content:"🔒";position:absolute;top:-3px;right:-3px;display:grid;place-items:center;width:21px;height:21px;border-radius:50%;background:#1a2639;color:#fff5d5;font:13px system-ui,sans-serif}
 .photo-card img{aspect-ratio:1;object-fit:contain;max-height:calc(100dvh - 210px)}
 .vignette{background:linear-gradient(180deg,#1a3d6230 0%,transparent 24%,transparent 78%,#122b4554 100%)}
+.hotbar[hidden]{display:none}
+.tools-trigger{border-color:#b9e4d2;background:#235b55c7;font-size:23px}
+.tools-trigger.active{border-color:#ffe088;background:#657143e0}
+@media(max-aspect-ratio:4/3){.hotbar{bottom:calc(env(safe-area-inset-bottom) + 135px);left:auto;right:86px;transform:none;display:grid;grid-template-columns:repeat(2,49px);gap:4px}.hotbar button{width:49px;height:45px}.hotbar button img{height:28px;width:34px}.hotbar button b{font-size:22px;line-height:24px}.hotbar button span{font-size:9px}.tools-trigger{font-size:20px}.tools-trigger span{font-size:10px}}

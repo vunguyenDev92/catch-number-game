@@ -45,7 +45,7 @@
         <div class="joystick" id="joystick" aria-label="Joystick di chuyển" role="application"><div class="joystick-cross">+</div><div class="joystick-knob" id="joystickKnob"></div></div>
         <div class="move-tip">KÉO ĐỂ CHẠY</div>
       </div>
-      <div class="right-actions"><button id="jumpButton" class="round-action" type="button" aria-label="Nhảy">↑<span>NHẢY</span></button><button id="sprintButton" class="round-action" type="button" aria-label="Chạy nhanh">✦<span>CHẠY</span></button><button id="typeTrigger" class="type-trigger" type="button" aria-label="Mở bàn phím nhập số">⌨<span>NHẬP SỐ</span></button></div>
+      <div class="right-actions"><button id="jumpButton" class="round-action" type="button" aria-label="Nhảy">↑<span>NHẢY</span></button><button id="sprintButton" class="round-action" type="button" aria-label="Chạy nhanh">✦<span>CHẠY</span></button><button id="toolsTrigger" class="round-action tools-trigger" type="button" aria-label="Mở công cụ" aria-expanded="false" aria-controls="hotbar">🎒<span>ĐỒ DÙNG</span></button><button id="typeTrigger" class="type-trigger" type="button" aria-label="Mở bàn phím nhập số">⌨<span>NHẬP SỐ</span></button></div>
       <div class="attack-control" id="attackControl" hidden>
         <div class="type-header"><span>⌨ NHẬP SỐ TRÊN TRÁN</span><button id="closeTypeButton" type="button" aria-label="Đóng bàn phím">×</button></div>
         <div class="answer-bar"><span id="answerText">NHẬP SỐ</span><button type="button" id="clearButton" aria-label="Xóa số">⌫</button></div>
@@ -58,7 +58,7 @@
         <button type="button" class="attack-button" id="attackButton">HẠ GỤC <span>⚡</span></button>
       </div>
     </div>
-    <div class="hotbar" aria-label="Công cụ hỗ trợ">
+    <div class="hotbar" id="hotbar" aria-label="Công cụ hỗ trợ" hidden>
       <button type="button" id="cameraButton" class="locked" title="Nhặt máy ảnh trên bản đồ để sử dụng" aria-label="Tìm và nhặt máy ảnh trên bản đồ"><img src="/assets/camera.png" alt=""><span>MÁY ẢNH</span></button>
       <button type="button" id="binocularButton" class="locked" title="Nhặt ống nhòm trên bản đồ để sử dụng" aria-label="Tìm và nhặt ống nhòm trên bản đồ"><img src="/assets/binoculars.png" alt=""><span>ỐNG NHÒM</span></button>
       <button type="button" id="hideButton" title="Ẩn nấp khi ở trong nhà" aria-label="Ẩn nấp khi ở trong nhà"><b>⌂</b><span>ẨN NẤP</span></button>
