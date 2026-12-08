@@ -31,7 +31,6 @@
     </header>
 
     <aside class="minimap" aria-label="Bản đồ nhỏ"><canvas id="minimap" width="112" height="112"></canvas><span>BẢN ĐỒ</span></aside>
-    <button class="quick-camera" id="quickCamera" type="button" aria-label="Chụp nhanh khuôn mặt" hidden><img src="/assets/camera.png" alt=""><span>CHỤP</span></button>
     <div class="center-hint" id="centerHint">KÉO MÀN HÌNH ĐỂ NHÌN QUANH · DÙNG JOYSTICK ĐỂ ĐI</div>
     <div class="ctf-objective" id="ctfObjective" hidden><strong id="ctfTitle">⚑ CƯỚP CỜ ĐỎ</strong><small id="ctfDetail">Đưa về cờ nhà để ghi điểm</small></div>
     <div class="view-reticle" aria-hidden="true"></div>
@@ -39,7 +38,8 @@
     <div class="death-impact" id="deathImpact" hidden aria-hidden="true"><strong>BỊ HẠ GỤC</strong></div>
     <div class="respawn" id="respawn" hidden><small id="killcamLabel">NGƯỜI ĐÃ HẠ BẠN</small><strong id="killerName">ĐỐI THỦ</strong><span id="respawnCountdown">HỒI SINH SAU 4 GIÂY</span></div>
     <div class="hide-status" id="hideStatus" hidden>◈ ĐANG ẨN NẤP</div>
-    <div class="binocular-view" id="binocularView" hidden><span class="binocular-reticle">＋</span><span class="binocular-label">ỐNG NHÒM · NHẤN LẠI ĐỂ THOÁT</span></div>
+    <div class="binocular-view" id="binocularView" hidden><span class="binocular-reticle">＋</span><span class="binocular-label" id="binocularLabel">ỐNG NHÒM · 8 GIÂY</span></div>
+    <div class="effect-status" id="effectStatus" hidden aria-live="polite"></div>
 
     <div class="controls" id="controls">
       <div class="move-control">
@@ -62,14 +62,10 @@
       </div>
     </div>
     <div class="hotbar" id="hotbar" aria-label="Công cụ hỗ trợ" hidden>
-      <button type="button" id="cameraButton" class="locked" title="Nhặt máy ảnh trên bản đồ để sử dụng" aria-label="Tìm và nhặt máy ảnh trên bản đồ"><img src="/assets/camera.png" alt=""><span>MÁY ẢNH</span></button>
-      <button type="button" id="binocularButton" class="locked" title="Nhặt ống nhòm trên bản đồ để sử dụng" aria-label="Tìm và nhặt ống nhòm trên bản đồ"><img src="/assets/binoculars.png" alt=""><span>ỐNG NHÒM</span></button>
+      <button type="button" id="binocularButton" title="Dùng ống nhòm một lần trong 8 giây" aria-label="Dùng ống nhòm một lần" hidden><img src="/assets/binoculars.png" alt=""><span>ỐNG NHÒM</span></button>
+      <button type="button" id="bootsButton" title="Tăng tốc một lần trong 8 giây" aria-label="Dùng giày tăng tốc một lần" hidden><img src="/assets/boots.svg" alt=""><span>GIÀY CHẠY</span></button>
+      <button type="button" id="radarButton" title="Quét đối thủ một lần trong 8 giây" aria-label="Dùng radar một lần" hidden><img src="/assets/radar.svg" alt=""><span>RADAR</span></button>
       <button type="button" id="hideButton" title="Ẩn nấp khi ở trong nhà" aria-label="Ẩn nấp khi ở trong nhà"><b>⌂</b><span>ẨN NẤP</span></button>
-      <button type="button" id="albumButton" title="Xem ảnh đã chụp" aria-label="Xem ảnh đã chụp"><b>▧</b><span id="photoCount">ẢNH 0</span></button>
-    </div>
-
-    <div class="photo-panel" id="photoPanel" hidden role="dialog" aria-label="Album ảnh">
-      <div class="photo-card"><div class="photo-top"><strong id="photoTitle">ẢNH ĐÃ CHỤP</strong><button id="photoClose" type="button" aria-label="Đóng ảnh">×</button></div><img id="photoImage" alt="Ảnh khuôn mặt đối thủ đã chụp"><p id="photoCaption">Chưa có ảnh nào.</p><div class="photo-actions"><button id="photoPrev" type="button">‹ TRƯỚC</button><button id="photoNext" type="button">SAU ›</button><a id="downloadPhoto" download="tran-dau-anh.png">LƯU ẢNH</a></div></div>
     </div>
     <div class="pause-panel" id="pausePanel" hidden role="dialog" aria-label="Tạm dừng"><div><h2>TRÁN ĐẤU 3D</h2><p>Trận đấu vẫn tiếp tục khi bạn mở menu.</p><button id="resumeButton" type="button">TIẾP TỤC</button><button id="leaveButton" type="button">RỜI TRẬN</button></div></div>
 

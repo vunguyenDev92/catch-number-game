@@ -26,18 +26,18 @@ let matchEnded = false, myAlive = true, hintDismissed = false;
 let killerViewId = null, deathStartedAt = -Infinity, deathSequenceStartedAt = -Infinity, deathFacing = 0;
 const deathRevealDelay = 1000, respawnDuration = 5000;
 let wrongAttempts = 0;
-let binocularActive = false, sprintActive = false, paused = false, jumpStarted = -1000, lastPhotoAt = 0;
+let binocularActive = false, sprintActive = false, paused = false, jumpStarted = -1000;
+let binocularUntil = 0, bootsUntil = 0, radarUntil = 0;
 const sprintPointers = new Set();
 let viewYaw = Math.PI, viewPitch = 0, lookPointerId = null, lookX = 0, lookY = 0;
 let cameraGroundY = 0, landingDip = 0, wasAirborne = false;
 let waterMaterial = null, wasInWater = false, lastSplashAt = 0;
 const splashParticles=[];
 const splashGeometry=new THREE.BoxGeometry(.13,.13,.13);
-const inventory = {camera:false,binocular:false};
+const inventory = {binocular:false,boots:false,radar:false};
 const pickupVisuals = new Map();
-let pickupItems = new Map(), pickupPending = false, lastPickupCheck = 0, serverClockOffset = 0;
-const photos = [];
-let photoIndex = 0;
+let pickupItems = new Map(), pickupPending = false, pendingPickupType = null, lastPickupCheck = 0, serverClockOffset = 0;
+const collectedUntil = new Map();
 const keys = new Set();
 const obstacles = [];
 const solidRects = [], houses = [];
@@ -84,9 +84,9 @@ function terrainHeight(x,z){
   return Math.round(Math.max(0,height*open)*2.5)/2.5;
 }
 const pickupSpawns = [
-  {id:'camera-1',type:'camera',x:-4,z:36},{id:'camera-2',type:'camera',x:25,z:28},
-  {id:'camera-3',type:'camera',x:-35,z:22},{id:'camera-4',type:'camera',x:3,z:7},
-  {id:'camera-5',type:'camera',x:29,z:-12},{id:'camera-6',type:'camera',x:-27,z:-27},
+  {id:'boots-1',type:'boots',x:-4,z:36},{id:'radar-1',type:'radar',x:25,z:28},
+  {id:'boots-2',type:'boots',x:-35,z:22},{id:'radar-2',type:'radar',x:3,z:7},
+  {id:'boots-3',type:'boots',x:29,z:-12},{id:'radar-3',type:'radar',x:-27,z:-27},
   {id:'binocular-1',type:'binocular',x:5,z:40},{id:'binocular-2',type:'binocular',x:-25,z:8},
   {id:'binocular-3',type:'binocular',x:36,z:14},{id:'binocular-4',type:'binocular',x:-4,z:-6},
   {id:'binocular-5',type:'binocular',x:21,z:-37},{id:'binocular-6',type:'binocular',x:-34,z:-20},
@@ -234,12 +234,15 @@ function changeNumber(avatar, number) {
   avatar.number=number;
 }
 const pickupTextures = {};
+const itemArt = {binocular:'/assets/binoculars.png',boots:'/assets/boots.svg',radar:'/assets/radar.svg'};
+const itemColor = {binocular:0x73d7ff,boots:0xffd65d,radar:0x91f0a5};
+const itemName = {binocular:'ỐNG NHÒM',boots:'GIÀY TĂNG TỐC',radar:'RADAR'};
 function createPickupVisual(item){
   const root=new THREE.Group();root.position.set(item.x,terrainHeight(item.x,item.z),item.z);
-  const color=item.type==='camera'?0xffd65d:0x73d7ff;
+  const color=itemColor[item.type];
   const ring=new THREE.Mesh(new THREE.RingGeometry(.55,.78,28),new THREE.MeshBasicMaterial({color,transparent:true,opacity:.82,side:THREE.DoubleSide}));
   ring.rotation.x=-Math.PI/2;ring.position.y=.09;root.add(ring);
-  if(!pickupTextures[item.type])pickupTextures[item.type]=new THREE.TextureLoader().load(item.type==='camera'?'/assets/camera.png':'/assets/binoculars.png');
+  if(!pickupTextures[item.type])pickupTextures[item.type]=new THREE.TextureLoader().load(itemArt[item.type]);
   const icon=new THREE.Sprite(new THREE.SpriteMaterial({map:pickupTextures[item.type],transparent:true,depthWrite:false}));
   icon.scale.set(1.5,1.5,1);root.add(icon);
   scene.add(root);
@@ -247,22 +250,24 @@ function createPickupVisual(item){
 }
 function clearPickups(){
   for(const visual of pickupVisuals.values())scene.remove(visual.root);
-  pickupVisuals.clear();pickupItems=new Map();pickupPending=false;
+  pickupVisuals.clear();pickupItems=new Map();pickupPending=false;pendingPickupType=null;collectedUntil.clear();
 }
 function updatePickups(items,serverTime=Date.now()){
   serverClockOffset=serverTime-Date.now();
   for(const item of items){
+    if(!itemArt[item.type])continue;
+    const collected=collectedUntil.get(item.id);
+    if(collected&&collected>serverTime)item.availableAt=Math.max(item.availableAt,collected);
+    else collectedUntil.delete(item.id);
     pickupItems.set(item.id,item);
     if(!pickupVisuals.has(item.id))pickupVisuals.set(item.id,createPickupVisual(item));
   }
 }
 function updateInventoryUI(){
-  for(const type of ['camera','binocular']){
-    const button=$(type==='camera'?'cameraButton':'binocularButton');
-    button.classList.toggle('locked',!inventory[type]);
-    button.setAttribute('aria-label',inventory[type]?(type==='camera'?'Chụp khuôn mặt đối thủ':'Dùng ống nhòm'):(type==='camera'?'Tìm và nhặt máy ảnh trên bản đồ':'Tìm và nhặt ống nhòm trên bản đồ'));
+  for(const type of ['binocular','boots','radar']){
+    const button=$(`${type}Button`);
+    button.hidden=!inventory[type];
   }
-  $('quickCamera').hidden=!inventory.camera;
 }
 function animatePickups(time){
   const currentTime=Date.now()+serverClockOffset;
@@ -288,23 +293,25 @@ async function collectNearbyPickup(time){
     return !inventory[row.type]&&row.availableAt<=currentTime&&visual&&time>=visual.retryAt&&Math.hypot(session.x-row.x,session.z-row.z)<2.4;
   });
   if(!item)return;
-  pickupPending=true;
+  pickupPending=true;pendingPickupType=item.type;
   const activeSession=session,previousAvailableAt=item.availableAt;
-  item.availableAt=Date.now()+30000;inventory[item.type]=true;updateInventoryUI();
-  showFeedback(item.type==='camera'?'ĐÃ NHẶT MÁY ẢNH · NHẤN CHỤP BÊN PHẢI':'ĐÃ NHẶT ỐNG NHÒM!');
+  item.availableAt=Date.now()+serverClockOffset+30000;collectedUntil.set(item.id,item.availableAt);inventory[item.type]=true;updateInventoryUI();
+  showFeedback(`ĐÃ NHẶT ${itemName[item.type]}!`);
   try{
     if(session.mode==='online'){
       const result=await api('pickup',{code:session.code,id:session.id,token:session.token,itemId:item.id,x:session.x,z:session.z});
       if(session!==activeSession)return;
       item.availableAt=result.availableAt;
+      collectedUntil.set(item.id,result.availableAt);
+      const latest=pickupItems.get(item.id);if(latest)latest.availableAt=result.availableAt;
     }
   }catch(err){
     if(session===activeSession){
-      item.availableAt=previousAvailableAt;inventory[item.type]=false;updateInventoryUI();
+      item.availableAt=previousAvailableAt;collectedUntil.delete(item.id);inventory[item.type]=false;updateInventoryUI();
       const visual=pickupVisuals.get(item.id);if(visual)visual.retryAt=performance.now()+600;
       showFeedback(err.message||'CHƯA NHẶT ĐƯỢC VẬT PHẨM');
     }
-  }finally{pickupPending=false;}
+  }finally{pickupPending=false;pendingPickupType=null;}
 }
 function addTree(x,z) {
   const y=terrainHeight(x,z);
@@ -610,20 +617,6 @@ function aimCamera(eyeY){
   const horizontal=Math.cos(viewPitch);
   camera.lookAt(camera.position.x+Math.sin(viewYaw)*horizontal*10,eyeY+Math.sin(viewPitch)*10,camera.position.z+Math.cos(viewYaw)*horizontal*10);
 }
-function faceVisibleToViewer(player,x,z){
-  const distance=Math.hypot(x-player.x,z-player.z);
-  return distance>.01&&(Math.sin(player.rot||0)*(x-player.x)+Math.cos(player.rot||0)*(z-player.z))/distance>.3;
-}
-function hasSightLine(x1,z1,x2,z2){
-  const steps=Math.ceil(Math.hypot(x2-x1,z2-z1)/.55);
-  const startY=groundSurfaceHeight(x1,z1)+2.25,endY=groundSurfaceHeight(x2,z2)+2.3;
-  for(let i=2;i<steps-1;i++){
-    const t=i/steps,x=x1+(x2-x1)*t,z=z1+(z2-z1)*t;
-    if(solidRects.some(r=>Math.abs(x-r.x)<r.hx&&Math.abs(z-r.z)<r.hz)||obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r*.68))return false;
-    if(terrainHeight(x,z)>startY+(endY-startY)*t-.12)return false;
-  }
-  return true;
-}
 function canMove(x,z){return Math.abs(x)<worldSize/2-1.5&&Math.abs(z)<worldSize/2-1.5&&!obstacles.some(o=>Math.hypot(x-o.x,z-o.z)<o.r+.42)&&!solidRects.some(r=>Math.abs(x-r.x)<r.hx+.38&&Math.abs(z-r.z)<r.hz+.38);}
 function buildNavigation(){
   const step=1.5,size=63,min=-46.5,passable=new Uint8Array(size*size);
@@ -825,7 +818,7 @@ function showDeath(killerId,killerName,deadAt){
   if(entering){
     deathSequenceStartedAt=performance.now();deathFacing=session?.rot??viewYaw;
     $('respawn').hidden=true;$('deathImpact').hidden=false;
-    $('ctfObjective').hidden=true;setTypeOpen(false);setToolsOpen(false);$('photoPanel').hidden=true;$('pausePanel').hidden=true;paused=false;
+    $('ctfObjective').hidden=true;setTypeOpen(false);setToolsOpen(false);clearActiveEffects();$('pausePanel').hidden=true;paused=false;
   }
 }
 function clearDeath(){killerViewId=null;deathStartedAt=deathSequenceStartedAt=-Infinity;$('respawn').hidden=true;$('deathImpact').hidden=true;if(localAvatar)localAvatar.body.position.y=0;}
@@ -864,7 +857,7 @@ function syncPlayers(rows,sentPosition=null){
     }else{avatar.velocityX=0;avatar.velocityZ=0;}
     avatar.lastSnapshotAt=receivedAt;
     avatar.destX=row.x;avatar.destZ=row.z;avatar.destRot=row.rot;
-    avatar.root.visible=Boolean(row.alive)&&((!myAlive&&row.id===killerViewId)||(!(row.hidden&&row.team!==session.team)&&Math.hypot(row.x-session.x,row.z-session.z)<=(binocularActive?45:inventory.camera?30:18)));changeNumber(avatar,row.number);
+    avatar.root.visible=Boolean(row.alive)&&((!myAlive&&row.id===killerViewId)||(!(row.hidden&&row.team!==session.team)&&Math.hypot(row.x-session.x,row.z-session.z)<=(binocularActive?45:18)));changeNumber(avatar,row.number);
   }
   for(const [id,avatar] of remoteAvatars)if(!seen.has(id)){scene.remove(avatar.root);remoteAvatars.delete(id);players.delete(id);}
 }
@@ -1158,69 +1151,41 @@ function setToolsOpen(open){
 function startJump(){
   if(session&&!session.inLobby&&myAlive&&!session.hide&&performance.now()-jumpStarted>730)jumpStarted=performance.now();
 }
-function toggleBinocular(){
-  if(!session||!myAlive)return;
-  if(!inventory.binocular){showFeedback('TÌM VÀ NHẶT ỐNG NHÒM TRÊN BẢN ĐỒ');return;}
-  setToolsOpen(false);
-  binocularActive=!binocularActive;
-  $('binocularView').hidden=!binocularActive;
-  $('binocularButton').classList.toggle('active',binocularActive);
-  camera.fov=binocularActive?27:68;camera.updateProjectionMatrix();
-  showFeedback(binocularActive?'ĐANG DÙNG ỐNG NHÒM':'ĐÃ CẤT ỐNG NHÒM');
+function clearActiveEffects(){
+  binocularUntil=bootsUntil=radarUntil=0;binocularActive=false;
+  $('binocularView').hidden=true;$('effectStatus').hidden=true;
+  if(camera){camera.fov=68;camera.updateProjectionMatrix();}
 }
-function showPhoto(index){
-  if(!photos.length){$('photoImage').removeAttribute('src');$('photoCaption').textContent='Chưa có ảnh nào. Hãy hướng máy ảnh về một nhân vật.';$('downloadPhoto').hidden=true;return;}
-  photoIndex=(index+photos.length)%photos.length;
-  const photo=photos[photoIndex];
-  $('photoImage').src=photo.src;
-  $('photoCaption').textContent=`${photo.name} · Ảnh ${photoIndex+1}/${photos.length}`;
-  $('downloadPhoto').href=photo.src;$('downloadPhoto').hidden=false;
-  $('downloadPhoto').download=`tran-dau-anh-${photoIndex+1}.png`;
+function activateTool(type){
+  if(!session||session.inLobby||!myAlive)return;
+  if(!inventory[type]){showFeedback(`TÌM VÀ NHẶT ${itemName[type]} TRÊN BẢN ĐỒ`);return;}
+  if(pickupPending&&pendingPickupType===type){showFeedback('ĐANG NHẶT VẬT PHẨM...');return;}
+  inventory[type]=false;updateInventoryUI();setToolsOpen(false);
+  const until=performance.now()+8000;
+  if(type==='binocular'){
+    binocularUntil=until;binocularActive=true;$('binocularView').hidden=false;
+    camera.fov=27;camera.updateProjectionMatrix();
+  }else if(type==='boots')bootsUntil=until;
+  else if(type==='radar')radarUntil=until;
+  if(navigator.vibrate)navigator.vibrate(20);
+  showFeedback(`${itemName[type]} · 8 GIÂY`);
 }
-function takePhoto(){
-  if(!session||!myAlive)return;
-  if(!inventory.camera){showFeedback('TÌM VÀ NHẶT MÁY ẢNH TRÊN BẢN ĐỒ');return;}
-  setToolsOpen(false);
-  if(performance.now()-lastPhotoAt<800){showFeedback('MÁY ẢNH ĐANG SẴN SÀNG LẠI');return;}
-  const candidates=[...players.values()].filter(p=>p.id!==session.id&&p.alive&&!(p.hidden&&p.team!==session.team))
-    .map(p=>{
-      const point=new THREE.Vector3(p.x,groundSurfaceHeight(p.x,p.z)+2.3,p.z).project(camera);
-      return {p,point,distance:Math.hypot(p.x-session.x,p.z-session.z)};
-    }).filter(item=>item.distance<=(binocularActive?45:30)&&item.point.z<1&&item.point.z>-1&&Math.abs(item.point.x)<.92&&Math.abs(item.point.y)<.82&&faceVisibleToViewer(item.p,session.x,session.z)&&hasSightLine(session.x,session.z,item.p.x,item.p.z))
-    .sort((a,b)=>(Math.abs(a.point.x)+Math.abs(a.point.y)*.7+a.distance*.006)-(Math.abs(b.point.x)+Math.abs(b.point.y)*.7+b.distance*.006));
-  const target=candidates[0];
-  if(!target){showFeedback('NHÌN VỀ MẶT NHÂN VẬT RỒI NHẤN CHỤP');return;}
-  renderer.render(scene,camera);
-  const source=renderer.domElement;
-  const px=(target.point.x*.5+.5)*source.width,py=(-target.point.y*.5+.5)*source.height;
-  const targetY=groundSurfaceHeight(target.p.x,target.p.z);
-  const headTop=new THREE.Vector3(target.p.x,targetY+2.78,target.p.z).project(camera);
-  const headBottom=new THREE.Vector3(target.p.x,targetY+1.83,target.p.z).project(camera);
-  const headPixels=Math.abs(headTop.y-headBottom.y)*source.height/2;
-  const size=Math.max(64,Math.min(220,headPixels*1.85));
-  const photoCanvas=document.createElement('canvas');photoCanvas.width=320;photoCanvas.height=320;
-  const context=photoCanvas.getContext('2d');
-  context.drawImage(source,Math.max(0,Math.min(source.width-size,px-size/2)),Math.max(0,Math.min(source.height-size,py-size*.44)),size,size,0,0,320,320);
-  context.fillStyle='#10233acc';context.fillRect(0,276,320,44);
-  context.fillStyle='#fff';context.font='bold 23px Arial';context.fillText(target.p.name,14,305,292);
-  const src=photoCanvas.toDataURL('image/png');
-  photos.push({src,name:target.p.name});
-  if(photos.length>12)photos.shift();
-  lastPhotoAt=performance.now();$('photoCount').textContent=`ẢNH ${photos.length}`;
-  $('app').classList.remove('camera-flash');void $('app').offsetWidth;$('app').classList.add('camera-flash');
-  setTimeout(()=>$('app').classList.remove('camera-flash'),300);
-  if(navigator.vibrate)navigator.vibrate(25);
-  showFeedback('ĐÃ CHỤP! XEM TRONG ALBUM');
+function updateActiveEffects(time){
+  if(binocularActive&&time>=binocularUntil){binocularActive=false;$('binocularView').hidden=true;}
+  const active=[];
+  if(binocularActive){const seconds=Math.ceil((binocularUntil-time)/1000);active.push(`ỐNG NHÒM ${seconds}s`);$('binocularLabel').textContent=`ỐNG NHÒM · ${seconds} GIÂY`;}
+  if(time<bootsUntil)active.push(`TĂNG TỐC ${Math.ceil((bootsUntil-time)/1000)}s`);
+  if(time<radarUntil)active.push(`RADAR ${Math.ceil((radarUntil-time)/1000)}s`);
+  $('effectStatus').hidden=!active.length;$('effectStatus').textContent=active.join(' · ');
 }
 function resetTools(){
-  binocularActive=false;sprintActive=false;paused=false;
+  clearActiveEffects();sprintActive=false;paused=false;
   matchEndAt=0;matchStartedAt=null;lastLobbyState=null;lobbyActionPending=false;$('lobby').hidden=true;
   clearDeath();
   sprintPointers.clear();$('sprintButton').classList.remove('active');$('jumpButton').classList.remove('active');flagStates=null;previousFlagStates=null;$('ctfObjective').hidden=true;
   wasInWater=false;$('app').classList.remove('in-water','wrong-guess');
-  inventory.camera=false;inventory.binocular=false;updateInventoryUI();clearPickups();
-  $('binocularView').hidden=true;$('binocularButton').classList.remove('active');
-  $('photoPanel').hidden=true;$('pausePanel').hidden=true;
+  for(const type of Object.keys(inventory))inventory[type]=false;
+  updateInventoryUI();clearPickups();$('pausePanel').hidden=true;
   setTypeOpen(false);setToolsOpen(false);applyHideState(false);
   if(camera){camera.fov=68;camera.updateProjectionMatrix();}
   lookPointerId=null;
@@ -1236,14 +1201,10 @@ $('attackButton').addEventListener('click',attack);
 $('typeTrigger').addEventListener('click',()=>setTypeOpen($('attackControl').hidden));
 $('toolsTrigger').addEventListener('click',()=>setToolsOpen($('hotbar').hidden));
 $('closeTypeButton').addEventListener('click',()=>setTypeOpen(false));
-$('cameraButton').addEventListener('click',takePhoto);
-$('quickCamera').addEventListener('click',takePhoto);
-$('binocularButton').addEventListener('click',toggleBinocular);
+$('binocularButton').addEventListener('click',()=>activateTool('binocular'));
+$('bootsButton').addEventListener('click',()=>activateTool('boots'));
+$('radarButton').addEventListener('click',()=>activateTool('radar'));
 $('hideButton').addEventListener('click',toggleHide);
-$('albumButton').addEventListener('click',()=>{if(!photos.length){showFeedback('CHƯA CÓ ẢNH · DÙNG MÁY ẢNH');return;}showPhoto(photos.length-1);$('photoPanel').hidden=false;if(session?.mode==='bot')paused=true;});
-$('photoClose').addEventListener('click',()=>{$('photoPanel').hidden=true;paused=false;});
-$('photoPrev').addEventListener('click',()=>showPhoto(photoIndex-1));
-$('photoNext').addEventListener('click',()=>showPhoto(photoIndex+1));
 $('menuButton').addEventListener('click',()=>{if(!session)return;$('pausePanel').hidden=false;if(session.mode==='bot')paused=true;});
 $('resumeButton').addEventListener('click',()=>{$('pausePanel').hidden=true;paused=false;});
 $('leaveButton').addEventListener('click',leaveCurrentRoom);
@@ -1275,12 +1236,13 @@ document.addEventListener('keydown',event=>{
   else if(event.key>='0'&&event.key<='9'){if(typed.length<3)setTyped(typed+event.key);}
   else if(event.key==='Backspace'){event.preventDefault();setTyped(typed.slice(0,-1));}
   else if(event.key==='Enter'){event.preventDefault();attack();}
-  else if(event.key.toLowerCase()==='c')takePhoto();
-  else if(event.key.toLowerCase()==='b')toggleBinocular();
+  else if(event.key.toLowerCase()==='b')activateTool('binocular');
+  else if(event.key.toLowerCase()==='g')activateTool('boots');
+  else if(event.key.toLowerCase()==='r')activateTool('radar');
   else if(event.key.toLowerCase()==='h')toggleHide();
   else if(event.key===' '){event.preventDefault();startJump();}
   else if(event.key==='Shift'){keys.add('shift');updateSprintHeld();}
-  else if(event.key==='Escape'){setTypeOpen(false);$('photoPanel').hidden=true;$('pausePanel').hidden=true;paused=false;}
+  else if(event.key==='Escape'){setTypeOpen(false);$('pausePanel').hidden=true;paused=false;}
 });
 document.addEventListener('keyup',event=>{keys.delete(event.key.toLowerCase());if(event.key==='Shift')updateSprintHeld();});
 addEventListener('blur',()=>{keys.clear();sprintPointers.clear();updateSprintHeld();resetJoystick();});
@@ -1304,7 +1266,7 @@ function drawMinimap(){
   const currentTime=Date.now()+serverClockOffset;
   for(const item of pickupItems.values()){
     if(item.availableAt>currentTime||inventory[item.type])continue;
-    c.fillStyle=item.type==='camera'?'#ffe16c':'#88ddff';
+    c.fillStyle=item.type==='boots'?'#ffe16c':item.type==='radar'?'#9cf0a5':'#88ddff';
     c.fillRect(toX(item.x)-2,toZ(item.z)-2,4,4);
     c.strokeStyle='#17304d';c.lineWidth=1;c.strokeRect(toX(item.x)-2,toZ(item.z)-2,4,4);
   }
@@ -1317,7 +1279,7 @@ function drawMinimap(){
   }
   for(const p of players.values()){
     if(!p.alive||(p.hidden&&p.team!==session?.team))continue;
-    if(p.id!==session?.id&&Math.hypot(p.x-session.x,p.z-session.z)>(binocularActive?45:inventory.camera?30:18))continue;
+    if(p.id!==session?.id&&performance.now()>=radarUntil&&Math.hypot(p.x-session.x,p.z-session.z)>(binocularActive?45:18))continue;
     c.beginPath();c.arc(toX(p.x),toZ(p.z),p.id===session?.id?4:3,0,Math.PI*2);
     c.fillStyle=p.id===session?.id?'#ffeb74':p.team==='blue'?'#59c7ff':'#ff8780';c.fill();
     c.strokeStyle='#17304d';c.lineWidth=1;c.stroke();
@@ -1329,9 +1291,10 @@ function frame(time){
   if(waterMaterial)waterMaterial.map.offset.y=(waterMaterial.map.offset.y+dt*.028)%1;
   animateSplashes(dt);
   if(session?.mode==='bot'){
-    if(paused&&botMatch){botMatch.startedAt+=dt*1000;if(matchEndAt)matchEndAt+=dt*1000;if(time-botMatch.lastHud>200)updateBotHud(time);}
+    if(paused&&botMatch){botMatch.startedAt+=dt*1000;if(matchEndAt)matchEndAt+=dt*1000;if(binocularUntil>time)binocularUntil+=dt*1000;if(bootsUntil>time)bootsUntil+=dt*1000;if(radarUntil>time)radarUntil+=dt*1000;if(time-botMatch.lastHud>200)updateBotHud(time);}
     else advanceBots(dt,time);
   }
+  updateActiveEffects(time);
   if(session&&localAvatar){
     const strafe=joyX+(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
     const advance=-joyY+(keys.has('w')||keys.has('arrowup')?1:0)-(keys.has('s')||keys.has('arrowdown')?1:0);
@@ -1340,9 +1303,10 @@ function frame(time){
     const len=Math.hypot(dx,dz);if(len>1){dx/=len;dz/=len;}
     const moving=myAlive&&len>.05&&!matchEnded&&!paused&&!session.inLobby;
     const sprinting=moving&&(sprintActive||Math.hypot(joyX,joyY)>.88);
+    const bootsActive=time<bootsUntil;
     $('sprintButton').classList.toggle('active',sprinting||sprintPointers.size>0);
     if(moving){
-      const step=(sprinting?9.1:6.4)*dt*(inRiver(session.x,session.z)?.54:1);
+      const step=(sprinting?bootsActive?11.3:9.1:bootsActive?8.4:6.4)*dt*(inRiver(session.x,session.z)?.54:1);
       if(canMove(session.x+dx*step,session.z))session.x+=dx*step;
       if(canMove(session.x,session.z+dz*step))session.z+=dz*step;
       localAvatar.walk+=dt*(sprinting?16:11);
@@ -1386,7 +1350,7 @@ function frame(time){
     const row=players.get(id);
     if(session&&row){
       const distance=Math.hypot(session.x-row.x,session.z-row.z);
-      avatar.root.visible=Boolean(row.alive)&&((!myAlive&&id===killerViewId)||(!(row.hidden&&row.team!==session.team)&&distance<=(binocularActive?45:inventory.camera?30:18)));
+      avatar.root.visible=Boolean(row.alive)&&((!myAlive&&id===killerViewId)||(!(row.hidden&&row.team!==session.team)&&distance<=(binocularActive?45:18)));
     }
     if(avatar.destX!==undefined){
       const beforeX=avatar.root.position.x,beforeZ=avatar.root.position.z;

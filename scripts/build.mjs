@@ -8,8 +8,9 @@ const files = [
   ['/game.js', 'text/javascript; charset=utf-8'],
   ['/three.module.js', 'text/javascript; charset=utf-8'],
   ['/assets/village-hero.jpg', 'image/jpeg'],
-  ['/assets/camera.png', 'image/png'],
   ['/assets/binoculars.png', 'image/png'],
+  ['/assets/boots.svg', 'image/svg+xml'],
+  ['/assets/radar.svg', 'image/svg+xml'],
 ];
 const assets = Object.fromEntries(files.map(([path, type]) => {
   const base64 = readFileSync(join(root, 'web', path.slice(1))).toString('base64');

@@ -27,9 +27,9 @@ const spawnPads = {
   red: [{x:-36,z:-37},{x:36,z:-37},{x:0,z:-18},{x:-23,z:-18},{x:23,z:-18},{x:-39,z:-8}],
 };
 const pickupSpawns = [
-  {id:'camera-1',type:'camera',x:-4,z:36},{id:'camera-2',type:'camera',x:25,z:28},
-  {id:'camera-3',type:'camera',x:-35,z:22},{id:'camera-4',type:'camera',x:3,z:7},
-  {id:'camera-5',type:'camera',x:29,z:-12},{id:'camera-6',type:'camera',x:-27,z:-27},
+  {id:'boots-1',type:'boots',x:-4,z:36},{id:'radar-1',type:'radar',x:25,z:28},
+  {id:'boots-2',type:'boots',x:-35,z:22},{id:'radar-2',type:'radar',x:3,z:7},
+  {id:'boots-3',type:'boots',x:29,z:-12},{id:'radar-3',type:'radar',x:-27,z:-27},
   {id:'binocular-1',type:'binocular',x:5,z:40},{id:'binocular-2',type:'binocular',x:-25,z:8},
   {id:'binocular-3',type:'binocular',x:36,z:14},{id:'binocular-4',type:'binocular',x:-4,z:-6},
   {id:'binocular-5',type:'binocular',x:21,z:-37},{id:'binocular-6',type:'binocular',x:-34,z:-20},
@@ -194,7 +194,7 @@ async function sync(db, body) {
     await db.prepare('UPDATE rooms SET host_id = ? WHERE code = ? AND host_id IS ? AND started_at IS NULL').bind(nextHost, room.code, room.host_id).run();
     room.host_id = nextHost;
   }
-  const pickups = await db.prepare('SELECT item_id AS id, type, x, z, available_at AS availableAt FROM room_pickups WHERE room_code = ?').bind(me.room_code).all();
+  const pickups = await db.prepare("SELECT item_id AS id, type, x, z, available_at AS availableAt FROM room_pickups WHERE room_code = ? AND type != 'camera'").bind(me.room_code).all();
   return json({ room: { code: room.code, mode: room.mode, hostId: room.host_id, blue: room.blue_score, red: room.red_score, flags: room.mode === 'ctf' ? flagsForClient(room) : null, startedAt: room.started_at, remaining: room.started_at ? Math.max(0, matchDuration - (t - room.started_at)) : matchDuration }, players: list.results || [], pickups: pickups.results || [], serverTime: t });
 }
 
@@ -204,6 +204,7 @@ async function pickup(db, body) {
   const room = await db.prepare(roomQuery).bind(me.room_code).first();
   if (!room.started_at) return error('Hãy chờ trận đấu bắt đầu.');
   const item = await db.prepare('SELECT item_id, type, x, z, available_at FROM room_pickups WHERE room_code = ? AND item_id = ?').bind(me.room_code, String(body.itemId || '')).first();
+  if (item?.type === 'camera') return error('Máy ảnh không còn trong trò chơi.');
   if (!item || item.available_at > now()) return error('Vật phẩm chưa xuất hiện.');
   const t = now();
   const x = Number.isFinite(Number(body.x)) ? clamp(body.x, -46.5, 46.5) : me.x;
